@@ -17,6 +17,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using Path = System.Windows.Shapes.Path;
 
 [assembly: AssemblyTitle("Clockwork")]
 [assembly: AssemblyProduct("Clockwork")]
