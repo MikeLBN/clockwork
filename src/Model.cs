@@ -305,7 +305,7 @@ namespace Clockwork
                     s = (Months.Count == 12 ? "Monthly" : string.Join(", ", Months.Select(m => Fmt.MonthName(m)).ToArray()))
                         + (md.Count == 1 && LastDay ? " on the last day" : " on day " + string.Join(", ", md.ToArray())) + at;
                     break;
-                case TriggerKind.Logon: s = LogonUser == "" ? "When anyone signs in" : "When " + Who.Short(LogonUser) + " signs in"; break;
+                case TriggerKind.Logon: s = LogonUser == "" ? "When anyone signs in" : Who.IsMe(LogonUser) ? "When you sign in" : "When " + Who.Short(LogonUser) + " signs in"; break;
                 case TriggerKind.Startup: s = "When Windows starts"; break;
                 default: s = DescribeOther(); break;
             }
@@ -396,7 +396,7 @@ namespace Clockwork
         public readonly XDocument Doc;
         public TaskDoc(string xml)
         {
-            using (var r = XmlReader.Create(new StringReader(xml), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit }))
+            using (var r = XmlReader.Create(new StringReader(xml), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, IgnoreWhitespace = true }))
                 Doc = XDocument.Load(r);
             if (Doc.Root.Name != X.Ns + "Task") throw new FormatException("This isn't a Task Scheduler task.");
         }
@@ -454,7 +454,7 @@ namespace Clockwork
             get
             {
                 var t = ReadTriggers();
-                if (t.Count == 0) return "Only when started by hand";
+                if (t.Count == 0) return "Manual";
                 return t[0].Describe() + (t.Count > 1 ? "  +" + (t.Count - 1) + " more" : "");
             }
         }

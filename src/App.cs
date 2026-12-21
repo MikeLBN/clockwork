@@ -261,7 +261,7 @@ namespace Clockwork
             c.IsCancel = true; c.IsDefault = ok == null; c.Margin = new Thickness(4, 0, 0, 0);
             g.Children.Add(c);
             p.Children.Add(g);
-            w.Content = p;
+            w.Content = new Border { Child = p };
             return w;
         }
     }

@@ -131,11 +131,19 @@ namespace Clockwork
             Title = "Clockwork" + (Engine.IsAdmin && !demo ? " (administrator)" : "");
             Icon = UI.AppIcon();
             MinWidth = 820; MinHeight = 480;
-            Width = Math.Min(1280, SystemParameters.WorkArea.Width - 40);
+            Width = Math.Min(1320, SystemParameters.WorkArea.Width - 40);
             Height = Math.Min(780, SystemParameters.WorkArea.Height - 40);
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Theme.Attach(this);
             Content = root = (Grid)Theme.LoadXaml("main.xaml");
+            // next to the details, a narrow list drops "Next run" (the details show it)
+            var star = new GridLength(3, GridUnitType.Star);
+            root.Resources["colNext"] = star;
+            F<Border>("middle").SizeChanged += (s, e) =>
+            {
+                GridLength g = e.NewSize.Width < 620 ? new GridLength(0) : star;
+                if (!g.Equals(root.Resources["colNext"])) root.Resources["colNext"] = g;
+            };
             nav = F<ListBox>("nav"); list = F<ListBox>("list"); search = F<TextBox>("search");
             details = F<Border>("details"); toast = F<Border>("toast");
 

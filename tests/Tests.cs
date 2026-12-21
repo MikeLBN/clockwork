@@ -174,10 +174,21 @@ static class Tests
         return s;
     }
 
-    static void Shot(Window w, string name)
+    static IEnumerable<T> Find<T>(DependencyObject o) where T : DependencyObject
     {
-        w.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
-        var v = (FrameworkElement)w.Content;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++)
+        {
+            DependencyObject c = VisualTreeHelper.GetChild(o, i);
+            if (c is T) yield return (T)c;
+            foreach (T t in Find<T>(c)) yield return t;
+        }
+    }
+
+    static void Shot(Window w, string name) { Part((FrameworkElement)w.Content, name); }
+
+    static void Part(FrameworkElement v, string name)
+    {
+        v.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
         var b = new RenderTargetBitmap((int)v.ActualWidth, (int)v.ActualHeight, 96, 96, PixelFormats.Pbgra32);
         var dv = new DrawingVisual();
         using (DrawingContext c = dv.RenderOpen())
@@ -211,12 +222,18 @@ static class Tests
             w.ShowHistory(new History { On = true, Runs = new List<RunRecord> {
                 new RunRecord { When = n, End = n.AddMinutes(4).AddSeconds(12), Result = 1 }, new RunRecord { When = n.AddDays(-1), End = n.AddDays(-1).AddSeconds(8), Result = 16, Bad = true }, new RunRecord { When = n.AddDays(-2), Note = "Task changed" } } });
             Shot(w, "main" + x);
-            Eq(w.Menu().Items.Count > 8, true, "menu builds");
+            ContextMenu cm = w.Menu(); Ok(cm.Items.Count > 8, "menu builds");
+            cm.PlacementTarget = w; cm.IsOpen = true; Part(cm, "menu" + x); cm.IsOpen = false;
+            w.Width = 1000; Shot(w, "narrow" + x);
             w.SelectView("failed"); Shot(w, "failed" + x);
             var d = new TaskDoc(DemoData().Tasks[2].Xml); var tr = d.ReadTriggers();
             tr.Add(new TriggerModel { Kind = TriggerKind.Monthly, Start = DateTime.Today.AddHours(9), LastDay = true }); tr.Add(new TriggerModel { Kind = TriggerKind.Logon, LogonUser = Who.MySid, Repeat = "PT1H" }); d.WriteTriggers(tr);
             var e = new EditorWindow(d, "\\Updaters", "Update ffmpeg", "\\Updaters\\Update ffmpeg", new List<string> { "\\", "\\Updaters" }) { Height = 700 };
             e.WindowStartupLocation = WindowStartupLocation.Manual; e.SizeToContent = SizeToContent.Height; e.MaxHeight = 4000; e.Show(); Shot(e, "editor" + x);
+            Part((FrameworkElement)((DockPanel)e.Content).Children.OfType<ScrollViewer>().First().Content, "editor-all" + x);
+            ComboBox cb = Find<ComboBox>(e).Last(); cb.IsDropDownOpen = true; Part((FrameworkElement)((System.Windows.Controls.Primitives.Popup)cb.Template.FindName("PART_Popup", cb)).Child, "list" + x); cb.IsDropDownOpen = false;
+            DateBox db = Find<DateBox>(e).First(); Find<Button>(db).First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Part((FrameworkElement)((Grid)db.Content).Children.OfType<System.Windows.Controls.Primitives.Popup>().First().Child, "calendar" + x);
             string path, xml = e.Collect(out path); Eq(path, "\\Updaters\\Update ffmpeg", "editor path");
             Eq(new TaskDoc(xml).ReadTriggers().Count, 3, "editor keeps triggers");
             var q = Dialogs.Create(null, "Delete \"Update ffmpeg\"?", "This can't be undone. Export first if you might want it back.", "Delete", "Danger"); q.Show(); Shot(q, "delete" + x);
@@ -232,7 +249,7 @@ static class Tests
         foreach (int light in new[] { 1, 0 })
         {
             Microsoft.Win32.Registry.SetValue(key, "AppsUseLightTheme", light);
-            using (Process p = Process.Start(@"build\Clockwork.exe", "--select \"\\Microsoft\\Windows\\Defrag\\ScheduledDefrag\""))
+            using (Process p = Process.Start(@"build\Clockwork.exe", light == 1 ? "" : "--select \"\\Microsoft\\Windows\\Defrag\\ScheduledDefrag\""))
             {
                 var sw = Stopwatch.StartNew(); p.WaitForInputIdle(20000);
                 Console.WriteLine("window ready after " + sw.ElapsedMilliseconds + " ms");

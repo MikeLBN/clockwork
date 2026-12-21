@@ -123,8 +123,8 @@
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
       <Border x:Name="b" CornerRadius="4" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
         <Grid>
-          <TextBlock x:Name="p" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Foreground="{DynamicResource Text3}" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed" TextTrimming="CharacterEllipsis"/>
-          <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" Focusable="False"/>
+          <TextBlock x:Name="p" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Foreground="{DynamicResource Text3}" Padding="2,0" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed" TextTrimming="CharacterEllipsis"/>
+          <ScrollViewer x:Name="PART_ContentHost" Focusable="False"/>
           <Border x:Name="u" Height="2" VerticalAlignment="Bottom" Background="{DynamicResource Accent}" CornerRadius="0,0,3,3" Visibility="Collapsed"/>
         </Grid>
       </Border>
@@ -139,7 +139,7 @@
     <Setter Property="CaretBrush" Value="{DynamicResource Text}"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="PasswordBox">
       <Border CornerRadius="4" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
-        <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" Focusable="False"/>
+        <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Focusable="False"/>
       </Border>
     </ControlTemplate></Setter.Value></Setter>
   </Style>

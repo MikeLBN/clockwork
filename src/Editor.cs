@@ -405,7 +405,7 @@ namespace Clockwork
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             ShowInTaskbar = false;
             Theme.Attach(this);
-            var box = new TextBox { Text = xml, AcceptsReturn = true, AcceptsTab = true, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 13, Margin = new Thickness(20, 12, 20, 0),
+            var box = new TextBox { Text = xml, AcceptsReturn = true, AcceptsTab = true, FontFamily = new FontFamily("Consolas"), FontSize = 13, Margin = new Thickness(20, 12, 20, 0),
                 Padding = new Thickness(10, 8, 4, 8), VerticalContentAlignment = VerticalAlignment.Top, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
             TextBlock error = UI.Text("", 14, "Bad");
             var foot = new DockPanel { Margin = new Thickness(20, 14, 20, 18) };
