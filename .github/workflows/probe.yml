@@ -1,0 +1,55 @@
+name: probe
+on: { push: { branches: [ probe ] } }
+jobs:
+  p:
+    runs-on: windows-latest
+    steps:
+      - shell: powershell
+        run: |
+          $s = New-Object -ComObject Schedule.Service; $s.Connect(); $f = $s.GetFolder('\')
+          wevtutil sl Microsoft-Windows-TaskScheduler/Operational /e:true
+          $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          function Reg($n, $trig, $set, $cmd, $arg, $ver='1.2', $prin="<UserId>S-1-5-18</UserId>") {
+            $x = "<Task version='$ver' xmlns='http://schemas.microsoft.com/windows/2004/02/mit/task'><Triggers>$trig</Triggers><Principals><Principal id='A'>$prin</Principal></Principals><Settings>$set</Settings><Actions Context='A'><Exec><Command>$cmd</Command><Arguments>$arg</Arguments></Exec></Actions></Task>"
+            try { $null = $f.RegisterTask($n, $x, 6, $null, $null, 5, $null); "OK    $n" } catch { "FAIL  $n  $($_.Exception.Message)" }
+          }
+          function T($iv, $id='', $off=0, $extra='') { $st=(Get-Date).Date.AddSeconds($off).ToString('s'); "<TimeTrigger $id><Repetition><Interval>$iv</Interval></Repetition><StartBoundary>$st</StartBoundary>$extra</TimeTrigger>" }
+          foreach ($i in 'PT30S','PT59S','PT1M','PT1M3S','PT90S','PT1H0M7S','P31D','P32D') { Reg "iv $i" (T $i) '' 'cmd.exe' '/c exit 0' }
+          foreach ($n in 48,49) { Reg "count $n" ((0..($n-1) | % { T 'PT1M' "id='cw-abc-$_'" $_ }) -join '') '' 'cmd.exe' '/c exit 0' }
+          $f.GetTask('count 48').Xml.Substring(0,900)
+          Reg 'every7' ((0..8 | % { T 'PT1M3S' "id='cw-abc-$_'" ($_*7) }) -join '') '' 'cmd.exe' '/c exit 0'
+          Reg 'delete-expired' (T 'PT1M' '' 0 "<EndBoundary>2030-01-01T00:00:00</EndBoundary>") '<DeleteExpiredTaskAfter>PT0S</DeleteExpiredTaskAfter>' cmd.exe '/c'
+          Reg 'delete-noexpiry' (T 'PT1M') '<DeleteExpiredTaskAfter>PT0S</DeleteExpiredTaskAfter>' cmd.exe '/c'
+          Reg 'volatile' '' '<Volatile>true</Volatile>' cmd.exe '/c' '1.4'
+          Reg 'volatile12' '' '<Volatile>true</Volatile>' cmd.exe '/c' '1.2'
+          Reg 'maint' '' '<MaintenanceSettings><Period>P2D</Period><Deadline>P7D</Deadline><Exclusive>false</Exclusive></MaintenanceSettings>' cmd.exe '/c' '1.4'
+          Reg 'maintNoDeadline' '' '<MaintenanceSettings><Period>P2D</Period></MaintenanceSettings>' cmd.exe '/c' '1.4'
+          Reg 'maint12h' '' '<MaintenanceSettings><Period>PT12H</Period></MaintenanceSettings>' cmd.exe '/c' '1.4'
+          Reg 'limit' '' '<ExecutionTimeLimit>PT7S</ExecutionTimeLimit>' cmd.exe '/c'
+          foreach ($i in 'PT30S','PT1M','PT1M7S') { Reg "retry $i" '' "<RestartOnFailure><Interval>$i</Interval><Count>255</Count></RestartOnFailure>" cmd.exe '/c' }
+          Reg 'retry999' '' "<RestartOnFailure><Interval>PT1M</Interval><Count>999</Count></RestartOnFailure>" cmd.exe '/c'
+          foreach ($i in 'PT30S','PT1M','PT1M7S') { Reg "idle $i" '<IdleTrigger/>' "<IdleSettings><Duration>$i</Duration><WaitTimeout>PT0S</WaitTimeout></IdleSettings>" cmd.exe '/c' }
+          foreach ($p in 0,1,10) { Reg "prio $p" '' "<Priority>$p</Priority>" cmd.exe '/c' }
+          Reg 'net' '' "<RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable><NetworkSettings><Name>Home</Name><Id>{11111111-2222-3333-4444-555555555555}</Id></NetworkSettings>" cmd.exe '/c'
+          Reg 'session1' "<SessionStateChangeTrigger><Enabled>true</Enabled><StateChange>SessionUnlock</StateChange><UserId>$me</UserId><Delay>PT3S</Delay></SessionStateChangeTrigger>" '' cmd.exe '/c'
+          Reg 'session2' "<SessionStateChangeTrigger><Enabled>true</Enabled><UserId>$me</UserId><Delay>PT3S</Delay><StateChange>SessionUnlock</StateChange></SessionStateChangeTrigger>" '' cmd.exe '/c'
+          Reg 'created' "<RegistrationTrigger><Repetition><Interval>PT1M</Interval></Repetition><Delay>PT5S</Delay></RegistrationTrigger>" '' cmd.exe '/c'
+          Reg 'idlerep' "<IdleTrigger><Repetition><Interval>PT1M</Interval></Repetition></IdleTrigger>" '' cmd.exe '/c'
+          Reg 'localservice' '' '' cmd.exe '/c' '1.2' '<UserId>S-1-5-19</UserId>'
+          foreach ($v in '1.1','1.3','1.5','1.6','1.7') { Reg "ver $v" '' '' cmd.exe '/c' $v }
+          $q = "&lt;QueryList&gt;&lt;Query Id='0' Path='Microsoft-Windows-TaskScheduler/Operational'&gt;&lt;Select Path='Microsoft-Windows-TaskScheduler/Operational'&gt;*[System[EventID=201] and EventData[Data[@Name='TaskName']='\first'] and EventData[Data[@Name='ResultCode']='0']]&lt;/Select&gt;&lt;/Query&gt;&lt;/QueryList&gt;"
+          Reg 'after-ok' "<EventTrigger><Enabled>true</Enabled><Subscription>$q</Subscription><Delay>PT1S</Delay></EventTrigger>" '' cmd.exe '/c exit 0'
+          Reg 'after-bad' "<EventTrigger><Enabled>true</Enabled><Subscription>$($q.Replace("']='0'","']!='0'"))</Subscription></EventTrigger>" '' cmd.exe '/c exit 0'
+          Reg 'first' '' '' cmd.exe '/c exit 0'
+          $null = $f.GetTask('first').Run($null)
+          Reg 'headless' '' '' '%SystemRoot%\System32\conhost.exe' '--headless cmd.exe /c exit 5'
+          Reg 'headless-env' '' '' '%SystemRoot%\System32\conhost.exe' '--headless "%windir%\System32\cmd.exe" /c exit 6'
+          Reg 'headless-long' '' '' '%SystemRoot%\System32\conhost.exe' '--headless cmd.exe /c "ping -n 6 127.0.0.1 &gt; C:\pinged.txt &amp; exit 7"'
+          foreach ($t in 'headless','headless-env','headless-long') { $null = $f.GetTask($t).Run($null) }
+          Start-Sleep 3; "long state after 3s: $($f.GetTask('headless-long').State)"
+          Start-Sleep 30
+          foreach ($t in 'headless','headless-env','headless-long','after-ok','after-bad') { $k=$f.GetTask($t); "$t result $($k.LastTaskResult) last $($k.LastRunTime)" }
+          "pinged: $(Test-Path C:\pinged.txt)"
+          "every7:"; Get-WinEvent -FilterXPath "*[System[EventID=100] and EventData[Data[@Name='TaskName']='\every7']]" -LogName Microsoft-Windows-TaskScheduler/Operational | % { $_.TimeCreated.ToString('HH:mm:ss.fff') }
+          $r = New-Object -ComObject Schedule.Service; try { $r.Connect($env:COMPUTERNAME); "remote by name ok, user $($r.ConnectedDomain)\$($r.ConnectedUser), $($r.GetFolder('\').GetTasks(1).Count) tasks" } catch { "remote FAIL $_" }
+          Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList\Profiles' | Get-ItemProperty | % { "$($_.PSChildName) $($_.ProfileName)" }
