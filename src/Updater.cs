@@ -52,7 +52,7 @@ namespace Clockwork
             XElement a = x.Elements("assets").Elements("item").FirstOrDefault(i => (string)i.Element("name") == "Clockwork.exe");
             string url = a == null ? "" : (string)a.Element("browser_download_url") ?? "", sha = a == null ? "" : (string)a.Element("digest") ?? "";
             if (!v.Success || !url.StartsWith("https://github.com/" + Repo + "/releases/download/", StringComparison.OrdinalIgnoreCase) || !Regex.IsMatch(sha, "^sha256:[0-9a-f]{64}$"))
-                throw new InvalidDataException("The newest release on GitHub isn't complete yet. Try again in a few minutes.");
+                throw new InvalidDataException(L.T("The newest release on GitHub isn't complete yet. Try again in a few minutes."));
             return new Release { Version = new Version(v.Groups[1].Value), Url = url, Sha256 = sha.Substring(7), Notes = ((string)x.Element("body") ?? "").Trim() };
         }
 
@@ -66,7 +66,7 @@ namespace Clockwork
                 using (File.Create(fresh)) { }          // fails here, before the download, if the folder is protected
                 using (var c = new Client()) c.DownloadFile(r.Url, fresh);
                 using (var s = File.OpenRead(fresh)) using (var h = SHA256.Create())
-                    if (BitConverter.ToString(h.ComputeHash(s)).Replace("-", "").ToLowerInvariant() != r.Sha256) throw new InvalidDataException("The download was damaged. Try again.");
+                    if (BitConverter.ToString(h.ComputeHash(s)).Replace("-", "").ToLowerInvariant() != r.Sha256) throw new InvalidDataException(L.T("The download was damaged. Try again."));
                 File.Move(exe, old);
                 try { File.Move(fresh, exe); }
                 catch { File.Move(old, exe); throw; }
@@ -87,7 +87,7 @@ namespace Clockwork
                 using (Process p = Process.Start(new ProcessStartInfo(ExePath, "--update") { Verb = "runas", UseShellExecute = true }))
                 {
                     p.WaitForExit();
-                    if (p.ExitCode != 0) throw new IOException("Clockwork couldn't be replaced in its folder.");
+                    if (p.ExitCode != 0) throw new IOException(L.T("Clockwork couldn't be replaced in its folder."));
                     return true;
                 }
             }

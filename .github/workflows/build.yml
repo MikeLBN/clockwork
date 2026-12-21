@@ -25,6 +25,9 @@ jobs:
           }
           "version=$base.$n" >> $env:GITHUB_OUTPUT
           (Get-Content src\App.cs -Raw -Encoding utf8).Replace('"0.0.0"', "`"$base.$n`"") | Set-Content src\App.cs -Encoding utf8BOM
+      - name: Language files
+        shell: bash
+        run: python tools/strings.py --check
       - name: Build
         shell: cmd
         run: build.bat

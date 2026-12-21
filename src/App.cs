@@ -40,11 +40,12 @@ namespace Clockwork
             if (args.Length == 1 && args[0] == "--update") return Updater.Silent();
             Updater.CleanUp();
             var app = new Application();
-            app.DispatcherUnhandledException += (s, e) => { e.Handled = true; Dialogs.Tell(null, "Something went wrong", e.Exception.Message); };
+            app.DispatcherUnhandledException += (s, e) => { e.Handled = true; Dialogs.Tell(null, L.T("Something went wrong"), e.Exception.Message); };
+            L.Start();
             Theme.Start(app);
             int at = Array.IndexOf(args, "--select");
             var w = new MainWindow(null, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
-            if (args.Contains("--updated")) w.Loaded += (s, e) => w.Toast("Updated to v" + Version);
+            if (args.Contains("--updated")) w.Loaded += (s, e) => w.Toast(L.T("Updated to v{0}", Version));
             return app.Run(w);
         }
 
@@ -75,7 +76,7 @@ namespace Clockwork
 
         public static object LoadXaml(string name)
         {
-            using (Stream s = typeof(Theme).Assembly.GetManifestResourceStream(name)) return XamlReader.Load(s);
+            using (Stream s = typeof(Theme).Assembly.GetManifestResourceStream(name)) using (var r = new StreamReader(s)) return XamlReader.Parse(L.Layout(r.ReadToEnd()));
         }
 
         static int Reg(string key, string name, int def)
@@ -138,6 +139,7 @@ namespace Clockwork
             w.FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
             w.FontSize = 14;
             w.UseLayoutRounding = true;
+            if (L.Culture.TextInfo.IsRightToLeft) w.FlowDirection = FlowDirection.RightToLeft;
             TextOptions.SetTextFormattingMode(w, TextFormattingMode.Ideal);
             w.SourceInitialized += (s, e) =>
             {
@@ -284,7 +286,7 @@ namespace Clockwork
                 b.IsDefault = true; b.Margin = new Thickness(0, 0, 4, 0);
                 g.Children.Add(b);
             }
-            Button c = UI.Button(ok == null ? "OK" : "Cancel", ok == null ? "Primary" : null, () => w.Close());
+            Button c = UI.Button(ok == null ? L.T("OK") : L.T("Cancel"), ok == null ? "Primary" : null, () => w.Close());
             c.IsCancel = true; c.IsDefault = ok == null; c.Margin = new Thickness(4, 0, 0, 0);
             g.Children.Add(c);
             p.Children.Add(g);

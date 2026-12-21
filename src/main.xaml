@@ -36,9 +36,12 @@
 
   <!-- Views and folders -->
   <DockPanel Margin="4,8,4,8">
-    <Button x:Name="bUpdate" DockPanel.Dock="Bottom" Style="{StaticResource Ghost}" HorizontalContentAlignment="Left" Height="36" Margin="4,4,4,0" Padding="12,0" ToolTip="Check for updates">
+    <DockPanel DockPanel.Dock="Bottom" Margin="4,4,4,0">
+      <Button x:Name="bLang" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Height="36" Margin="4,0,0,0" Padding="10,0" ToolTip="Language"><Path Style="{StaticResource Icon}" Data="{StaticResource iGlobe}"/></Button>
+    <Button x:Name="bUpdate" Style="{StaticResource Ghost}" HorizontalContentAlignment="Left" Height="36" Padding="12,0" ToolTip="Check for updates">
       <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="{StaticResource iImport}" Margin="0,0,12,0"/><TextBlock x:Name="updateText"/></StackPanel>
     </Button>
+    </DockPanel>
     <Button x:Name="bAdmin" DockPanel.Dock="Bottom" Style="{StaticResource Ghost}" HorizontalContentAlignment="Left" Height="36" Margin="4,4,4,0" Padding="12,0"
             ToolTip="Windows hides some tasks from standard users. Restarting as administrator shows all of them.">
       <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="{StaticResource iShield}" Margin="0,0,12,0"/><TextBlock Text="Restart as admin"/></StackPanel>

@@ -21,18 +21,19 @@ namespace Clockwork
         public static bool Use24h = CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern.Contains("H");
 
         public static string Time(DateTime t) { return t.ToString(Use24h ? (t.Second == 0 ? "HH:mm" : "HH:mm:ss") : t.Second == 0 ? "h:mm tt" : "h:mm:ss tt", En); }
-        public static string Date(DateTime t) { return t.ToString(t.Year == DateTime.Now.Year ? "ddd, MMM d" : "MMM d, yyyy", En); }
-        public static string FullDate(DateTime t) { return t.ToString("ddd, MMM d, yyyy", En); }
-        public static string MonthYear(DateTime t) { return t.ToString("MMMM yyyy", En); }
+        public static string Date(DateTime t) { return t.Year == DateTime.Now.Year ? D(t, L.T("ddd, MMM d"), "ddd, MMM d") : D(t, L.T("MMM d, yyyy"), "MMM d, yyyy"); }
+        static string D(DateTime t, string format, string english) { try { return t.ToString(format, L.Culture); } catch (FormatException) { return t.ToString(english, L.Culture); } }
+        public static string FullDate(DateTime t) { return D(t, L.T("ddd, MMM d, yyyy"), "ddd, MMM d, yyyy"); }
+        public static string MonthYear(DateTime t) { return D(t, L.T("MMMM yyyy"), "MMMM yyyy"); }
 
         public static string When(DateTime? v)
         {
             if (v == null) return "";
             DateTime t = v.Value;
             int d = (int)(t.Date - DateTime.Today).TotalDays;
-            if (d == 0) return "Today, " + Time(t);
-            if (d == 1) return "Tomorrow, " + Time(t);
-            if (d == -1) return "Yesterday, " + Time(t);
+            if (d == 0) return L.T("Today, {0}", Time(t));
+            if (d == 1) return L.T("Tomorrow, {0}", Time(t));
+            if (d == -1) return L.T("Yesterday, {0}", Time(t));
             return Date(t) + ", " + Time(t);
         }
 
@@ -61,11 +62,11 @@ namespace Clockwork
         public static string Duration(TimeSpan t)
         {
             var p = new List<string>();
-            if (t.Days > 0) p.Add(Plural(t.Days, "day"));
-            if (t.Hours > 0) p.Add(Plural(t.Hours, "hour"));
-            if (t.Minutes > 0) p.Add(Plural(t.Minutes, "minute"));
-            if (t.Seconds > 0) p.Add(Plural(t.Seconds, "second"));
-            return p.Count == 0 ? "0 seconds" : string.Join(" ", p.ToArray());
+            if (t.Days > 0) p.Add(L.N(t.Days, "{0} day", "{0} days"));
+            if (t.Hours > 0) p.Add(L.N(t.Hours, "{0} hour", "{0} hours"));
+            if (t.Minutes > 0) p.Add(L.N(t.Minutes, "{0} minute", "{0} minutes"));
+            if (t.Seconds > 0) p.Add(L.N(t.Seconds, "{0} second", "{0} seconds"));
+            return p.Count == 0 ? L.N(0, "{0} second", "{0} seconds") : string.Join(" ", p.ToArray());
         }
 
         public static string Iso(TimeSpan t) { return XmlConvert.ToString(t); }
@@ -74,20 +75,25 @@ namespace Clockwork
         public static bool TryDuration(string s, out string iso)
         {
             iso = null;
-            s = (s ?? "").Trim().ToLowerInvariant();
+            s = (s ?? "").Trim().ToLower(L.Culture);
             TimeSpan t = TimeSpan.Zero;
             Match c = Regex.Match(s, @"^(\d{1,3}):([0-5]?\d)(?::([0-5]?\d))?$");
             if (c.Success) t = new TimeSpan(int.Parse(c.Groups[1].Value), int.Parse(c.Groups[2].Value), c.Groups[3].Success ? int.Parse(c.Groups[3].Value) : 0);
             else
             {
-                const string part = @"(\d{1,7}(?:[.,]\d{1,3})?|an?(?=\s))\s*(weeks?|w|days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?![a-z])";
+                // the units in English and in the language in use: what Duration writes can always be typed back
+                var unit = new Dictionary<string, int>();
+                foreach (string w in new[] { "w", "week", "weeks" }) unit[w] = 604800;
+                Action<int, string, IEnumerable<string>> add = (n, more, forms) => { foreach (string w in more.Split(' ').Concat(forms.Select(f => f.Replace("{0}", "").Trim().ToLower(L.Culture)))) if (w != "" && !unit.ContainsKey(w)) unit[w] = n; };
+                add(86400, "d", L.Forms("{0} day", "{0} days")); add(3600, "h hr hrs", L.Forms("{0} hour", "{0} hours"));
+                add(60, "m min mins", L.Forms("{0} minute", "{0} minutes")); add(1, "s sec secs", L.Forms("{0} second", "{0} seconds"));
+                string part = @"(\d{1,7}(?:[.,]\d{1,3})?|an?(?=\s))\s*(" + string.Join("|", unit.Keys.OrderByDescending(w => w.Length).Select(w => Regex.Escape(w)).ToArray()) + @")(?!\p{L})";
                 if (!Regex.IsMatch(s, "^(" + part + @"[\s,]*(and\s+)?)+$")) return false;
                 double sec = 0;
                 foreach (Match m in Regex.Matches(s, part))
                 {
                     string n = m.Groups[1].Value;
-                    char u = m.Groups[2].Value[0];
-                    sec += (n[0] == 'a' ? 1 : double.Parse(n.Replace(',', '.'), CultureInfo.InvariantCulture)) * (u == 'w' ? 604800 : u == 'd' ? 86400 : u == 'h' ? 3600 : u == 'm' ? 60 : 1);
+                    sec += (n[0] == 'a' ? 1 : double.Parse(n.Replace(',', '.'), CultureInfo.InvariantCulture)) * unit[m.Groups[2].Value];
                 }
                 if (sec > 86400.0 * 3650) return false;
                 t = TimeSpan.FromSeconds(Math.Round(sec));
@@ -96,17 +102,15 @@ namespace Clockwork
             return true;
         }
 
-        public static string Plural(int n, string unit) { return n + " " + unit + (n == 1 ? "" : "s"); }
-
-        /// <summary>"15 minutes", but "minute" for one: reads right after "Every".</summary>
+        /// <summary>"Every 15 minutes", "Every hour".</summary>
         public static string Every(string iso)
         {
-            string s = Duration(iso) ?? "";
-            return s.StartsWith("1 ") && s.IndexOf(' ', 2) < 0 ? s.Substring(2) : s;
+            TimeSpan t = Span(iso) ?? TimeSpan.Zero;
+            return t == TimeSpan.FromMinutes(1) ? L.T("Every minute") : t == TimeSpan.FromHours(1) ? L.T("Every hour") : t == TimeSpan.FromDays(1) ? L.T("Every day") : L.T("Every {0}", Duration(t));
         }
 
-        public static string DayName(DayOfWeek d) { return En.DateTimeFormat.GetAbbreviatedDayName(d); }
-        public static string MonthName(int m) { return En.DateTimeFormat.GetAbbreviatedMonthName(m); }
+        public static string DayName(DayOfWeek d) { return L.Culture.DateTimeFormat.GetAbbreviatedDayName(d); }
+        public static string MonthName(int m) { return L.Culture.DateTimeFormat.GetAbbreviatedMonthName(m); }
 
         public static DayOfWeek[] Week()
         {
@@ -271,9 +275,9 @@ namespace Clockwork
             if (IsProgram) return (Command + " " + Arguments).Trim();
             switch (source.Name.LocalName)
             {
-                case "ComHandler": return "Built-in Windows component";
-                case "SendEmail": return "Send an e-mail (no longer supported by Windows)";
-                case "ShowMessage": return "Show a message (no longer supported by Windows)";
+                case "ComHandler": return L.T("Built-in Windows component");
+                case "SendEmail": return L.T("Send an e-mail (no longer supported by Windows)");
+                case "ShowMessage": return L.T("Show a message (no longer supported by Windows)");
                 default: return source.Name.LocalName;
             }
         }
@@ -286,7 +290,7 @@ namespace Clockwork
         {
             using (var r = XmlReader.Create(new StringReader(xml), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, IgnoreWhitespace = true }))
                 Doc = XDocument.Load(r);
-            if (Doc.Root.Name != X.Ns + "Task") throw new FormatException("This isn't a Task Scheduler task.");
+            if (Doc.Root.Name != X.Ns + "Task") throw new FormatException(L.T("This isn't a Task Scheduler task."));
         }
 
         public XElement Root { get { return Doc.Root; } }
@@ -342,8 +346,8 @@ namespace Clockwork
             get
             {
                 var t = ReadTriggers();
-                if (t.Count == 0) return "Manual";
-                return t[0].Describe() + (t.Count > 1 ? "  +" + (t.Count - 1) + " more" : "");
+                if (t.Count == 0) return L.T("Manual");
+                return t.Count == 1 ? t[0].Describe() : L.T("{0}  +{1} more", t[0].Describe(), t.Count - 1);
             }
         }
 
@@ -419,10 +423,10 @@ namespace Clockwork
             get
             {
                 string g = GroupId, u = UserId, a = Account;
-                string s = g != "" ? "Any member of " + Who.Short(g) : a == "system" ? "Windows (SYSTEM account)" : a == "localservice" ? "Local Service" : a == "networkservice" ? "Network Service"
-                    : a == "me" ? "You, while signed in" : a == "s4u" || a == "password" ? "You, even when signed out"
-                    : u == "" ? "Not set" : Who.Short(u);
-                return s + (Highest && a != "system" ? ", as administrator" : "");
+                string s = g != "" ? L.T("Any member of {0}", Who.Short(g)) : a == "system" ? L.T("Windows (SYSTEM account)") : a == "localservice" ? L.T("Local Service") : a == "networkservice" ? L.T("Network Service")
+                    : a == "me" ? L.T("You, while signed in") : a == "s4u" || a == "password" ? L.T("You, even when signed out")
+                    : u == "" ? L.T("Not set") : Who.Short(u);
+                return Highest && a != "system" ? L.T("{0}, as administrator", s) : s;
             }
         }
 
@@ -499,7 +503,7 @@ namespace Clockwork
         int Retries { get { int n; int.TryParse(Retry.Substring(Retry.IndexOf('|') + 1), out n); return n; } }
         void SetBool(string name, bool value, bool def) { if (X.Bool(Settings, name, def) != value) X.Set(Settings, name, value); }
 
-        string PriorityText { get { int p; int.TryParse(Priority, out p); return p == 0 ? "Realtime" : p == 1 ? "High" : p <= 3 ? "Above normal" : p <= 6 ? "Normal" : p <= 8 ? "Below normal" : "Lowest"; } }
+        string PriorityText { get { int p; int.TryParse(Priority, out p); return p == 0 ? L.T("Realtime") : p == 1 ? L.T("High") : p <= 3 ? L.T("Above normal") : p <= 6 ? L.T("Normal") : p <= 8 ? L.T("Below normal") : L.T("Lowest"); } }
 
         /// <summary>The next runs of all timed triggers together.</summary>
         public static List<DateTime> NextRuns(IEnumerable<TriggerModel> triggers, DateTime now, int count)
@@ -512,20 +516,20 @@ namespace Clockwork
             get
             {
                 var l = new List<string>();
-                if (OnlyPluggedIn) l.Add("Only while plugged in");
-                if (NeedNetwork) l.Add(Network == "" ? "Only with a network connection" : "Only on the network \"" + Network.Split('|')[1] + "\"");
-                if (OnlyIdle) l.Add("Only while the PC is idle");
-                if (MaintainEvery != "") l.Add("Part of automatic maintenance, every " + Fmt.Every(MaintainEvery));
-                if (Priority != "7") l.Add(PriorityText + " priority");
-                if (Overlap != "IgnoreNew") l.Add(Overlap == "Parallel" ? "Several copies may run at once" : Overlap == "Queue" ? "Waits for the previous run" : "Replaces the previous run");
-                if (DeleteAfter != "") l.Add("Deletes itself after it expires");
-                if (Volatile) l.Add("Gone after a restart");
-                if (!AllowManual) l.Add("Can't be started by hand");
-                if (Wake) l.Add("Wakes the computer");
-                if (CatchUp) l.Add("Catches up after a missed start");
-                if (Retry != "") l.Add("Retries " + Fmt.Plural(Retries, "time") + ", every " + Fmt.Every(Retry.Split('|')[0]));
+                if (OnlyPluggedIn) l.Add(L.T("Only while plugged in"));
+                if (NeedNetwork) l.Add(Network == "" ? L.T("Only with a network connection") : L.T("Only on the network \"{0}\"", Network.Split('|')[1]));
+                if (OnlyIdle) l.Add(L.T("Only while the PC is idle"));
+                if (MaintainEvery != "") l.Add(L.T("Part of automatic maintenance, {0}", L.Lower(Fmt.Every(MaintainEvery))));
+                if (Priority != "7") l.Add(L.T("{0} priority", PriorityText));
+                if (Overlap != "IgnoreNew") l.Add(Overlap == "Parallel" ? L.T("Several copies may run at once") : Overlap == "Queue" ? L.T("Waits for the previous run") : L.T("Replaces the previous run"));
+                if (DeleteAfter != "") l.Add(L.T("Deletes itself after it expires"));
+                if (Volatile) l.Add(L.T("Gone after a restart"));
+                if (!AllowManual) l.Add(L.T("Can't be started by hand"));
+                if (Wake) l.Add(L.T("Wakes the computer"));
+                if (CatchUp) l.Add(L.T("Catches up after a missed start"));
+                if (Retry != "") l.Add(L.N(Retries, "Retries {0} time, {1}", "Retries {0} times, {1}", L.Lower(Fmt.Every(Retry.Split('|')[0]))));
                 TimeSpan? t = Fmt.Span(TimeLimit);
-                if (t != null && t.Value > TimeSpan.Zero) l.Add("Stopped if it runs longer than " + Fmt.Duration(t.Value));
+                if (t != null && t.Value > TimeSpan.Zero) l.Add(L.T("Stopped if it runs longer than {0}", Fmt.Duration(t.Value)));
                 return l;
             }
         }

@@ -42,9 +42,9 @@ namespace Clockwork
             get
             {
                 if (Note != null) return Note;
-                if (End == null) return "Started";
+                if (End == null) return L.T("Started");
                 TimeSpan t = End.Value - When;
-                return (Bad ? Results.Describe(Result ?? 0) : "Finished") + " in " + (t.TotalSeconds < 1 ? "under a second" : Fmt.Duration(TimeSpan.FromSeconds(Math.Floor(t.TotalSeconds))));
+                return L.T("{0} in {1}", Bad ? Results.Describe(Result ?? 0) : L.T("Finished"), t.TotalSeconds < 1 ? L.T("under a second") : Fmt.Duration(TimeSpan.FromSeconds(Math.Floor(t.TotalSeconds))));
             }
         }
         public string Kind { get { return Bad ? "bad" : Note != null || End == null ? "off" : "ok"; } }
@@ -76,34 +76,34 @@ namespace Clockwork
         {
             switch (unchecked((uint)code))
             {
-                case 0: return "Succeeded";
-                case 0x41300: return "Ready";
-                case 0x41301: return "Running";
-                case 0x41302: return "Disabled";
-                case 0x41303: return "Never run";
-                case 0x41304: return "No more runs scheduled";
-                case 0x41305: return "Not fully set up";
-                case 0x41306: return "Stopped by a user";
-                case 0x41307: return "No active triggers";
-                case 0x41325: return "Queued";
-                case 0x8004131F: return "Already running";
-                case 0x80041326: return "Task is disabled";
-                case 0x800710E0: return "Refused: conditions not met";
-                case 0xC000013A: return "Closed before it finished";
-                case 0xC0000005: return "Crashed (access violation)";
-                case 0xC0000142: return "Couldn't start (0xC0000142)";
-                case 0xE0434352: return "Crashed (.NET error)";
-                case 0x80070002: return "File not found";
-                case 0x80070003: return "Folder not found";
-                case 0x80070005: return "Access denied";
-                case 0x8007010B: return "Start-in folder is not valid";
-                case 0x800704DD: return "User not signed in";
-                case 0x8007052E: return "Wrong user name or password";
-                case 0x40010004: return "Closed when Windows shut down";
+                case 0: return L.T("Succeeded");
+                case 0x41300: return L.T("Ready");
+                case 0x41301: return L.T("Running");
+                case 0x41302: return L.T("Disabled");
+                case 0x41303: return L.T("Never run");
+                case 0x41304: return L.T("No more runs scheduled");
+                case 0x41305: return L.T("Not fully set up");
+                case 0x41306: return L.T("Stopped by a user");
+                case 0x41307: return L.T("No active triggers");
+                case 0x41325: return L.T("Queued");
+                case 0x8004131F: return L.T("Already running");
+                case 0x80041326: return L.T("Task is disabled");
+                case 0x800710E0: return L.T("Refused: conditions not met");
+                case 0xC000013A: return L.T("Closed before it finished");
+                case 0xC0000005: return L.T("Crashed (access violation)");
+                case 0xC0000142: return L.T("Couldn't start (0xC0000142)");
+                case 0xE0434352: return L.T("Crashed (.NET error)");
+                case 0x80070002: return L.T("File not found");
+                case 0x80070003: return L.T("Folder not found");
+                case 0x80070005: return L.T("Access denied");
+                case 0x8007010B: return L.T("Start-in folder is not valid");
+                case 0x800704DD: return L.T("User not signed in");
+                case 0x8007052E: return L.T("Wrong user name or password");
+                case 0x40010004: return L.T("Closed when Windows shut down");
             }
             if ((code & 0xFFFF0000) == 0x80070000) return new Win32Exception(code & 0xFFFF).Message;
-            if (code > 0 && code < 65536) return "Exit code " + code;
-            return "Error 0x" + code.ToString("X8");
+            if (code > 0 && code < 65536) return L.T("Exit code {0}", code);
+            return L.T("Error {0}", "0x" + code.ToString("X8"));
         }
     }
 
@@ -300,20 +300,20 @@ namespace Clockwork
         {
             switch (unchecked((uint)hr))
             {
-                case 0x80070005: return Server != null ? Server + " didn't allow this. Connect with an account that is an administrator there." : "Windows didn't allow this. Restart Clockwork as administrator and try again.";
-                case 0x80070002: return "The task no longer exists.";
-                case 0x800700B7: return "A task with this name already exists in that folder.";
-                case 0x8007007B: return "The name contains characters Windows doesn't allow.";
-                case 0x8007052E: return "The password isn't right.";
-                case 0x80070569: return "This account isn't allowed to run tasks while signed out (it needs the \"Log on as a batch job\" right).";
-                case 0x80041326: return "The task is turned off. Turn it on first.";
-                case 0x80070091: return "The folder isn't empty.";
-                case 0x80070534: case 0x80070525: return "Windows doesn't know this account.";
+                case 0x80070005: return Server != null ? L.T("{0} didn't allow this. Connect with an account that is an administrator there.", Server) : L.T("Windows didn't allow this. Restart Clockwork as administrator and try again.");
+                case 0x80070002: return L.T("The task no longer exists.");
+                case 0x800700B7: return L.T("A task with this name already exists in that folder.");
+                case 0x8007007B: return L.T("The name contains characters Windows doesn't allow.");
+                case 0x8007052E: return L.T("The password isn't right.");
+                case 0x80070569: return L.T("This account isn't allowed to run tasks while signed out (it needs the \"Log on as a batch job\" right).");
+                case 0x80041326: return L.T("The task is turned off. Turn it on first.");
+                case 0x80070091: return L.T("The folder isn't empty.");
+                case 0x80070534: case 0x80070525: return L.T("Windows doesn't know this account.");
                 case 0x80041318: case 0x8004131A: case 0x80041316: case 0x80041319:
-                    return "Task Scheduler didn't accept the definition: " + LastError;
+                    return L.T("Task Scheduler didn't accept the definition: {0}", LastError);
             }
             string m = LastError;
-            if (string.IsNullOrEmpty(m)) m = (hr & 0xFFFF0000) == 0x80070000 ? new Win32Exception(hr & 0xFFFF).Message : "Task Scheduler reported an error.";
+            if (string.IsNullOrEmpty(m)) m = (hr & 0xFFFF0000) == 0x80070000 ? new Win32Exception(hr & 0xFFFF).Message : L.T("Task Scheduler reported an error.");
             return m + " (0x" + hr.ToString("X8") + ")";
         }
 
@@ -372,7 +372,7 @@ namespace Clockwork
                 }
             }
             catch (EventLogNotFoundException) { }
-            catch (UnauthorizedAccessException) { h.Error = "Windows only lets administrators read this task's history."; }
+            catch (UnauthorizedAccessException) { h.Error = L.T("Windows only lets administrators read this task's history."); }
             catch (EventLogException x) { h.Error = x.Message; }
             h.Runs = h.Runs.Where(r => r.When != DateTime.MinValue).OrderByDescending(r => r.When).Take(30).ToList();
             return h;
@@ -404,13 +404,13 @@ namespace Clockwork
                     r.Bad |= Results.IsBad(result, cmd);
                     if (e.Id == 203 && r.End == null) r.End = at;
                     break;
-                case 101: list.Add(new RunRecord { When = at, Bad = true, Note = "Couldn't start: " + Results.Describe(result) }); break;
-                case 111: list.Add(new RunRecord { When = at, Note = "Stopped" }); break;
-                case 322: list.Add(new RunRecord { When = at, Note = "Skipped: still running" }); break;
-                case 329: list.Add(new RunRecord { When = at, Bad = true, Note = "Stopped: ran too long" }); break;
-                case 332: list.Add(new RunRecord { When = at, Note = "Skipped: user not signed in" }); break;
-                case 140: list.Add(new RunRecord { When = at, Note = "Task changed" }); break;
-                case 106: list.Add(new RunRecord { When = at, Note = "Task created" }); break;
+                case 101: list.Add(new RunRecord { When = at, Bad = true, Note = L.T("Couldn't start: {0}", Results.Describe(result)) }); break;
+                case 111: list.Add(new RunRecord { When = at, Note = L.T("Stopped") }); break;
+                case 322: list.Add(new RunRecord { When = at, Note = L.T("Skipped: still running") }); break;
+                case 329: list.Add(new RunRecord { When = at, Bad = true, Note = L.T("Stopped: ran too long") }); break;
+                case 332: list.Add(new RunRecord { When = at, Note = L.T("Skipped: user not signed in") }); break;
+                case 140: list.Add(new RunRecord { When = at, Note = L.T("Task changed") }); break;
+                case 106: list.Add(new RunRecord { When = at, Note = L.T("Task created") }); break;
             }
         }
 

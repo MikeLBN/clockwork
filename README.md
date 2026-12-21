@@ -39,6 +39,10 @@ Clockwork looks for a new release on GitHub when it starts and shows *Update to 
 
 `Clockwork.exe --update` does it without a window, for example from a scheduled task. Exit code 0 means updated or already current.
 
+## Languages
+
+Clockwork is in English. It is ready for other languages, but they come from people who want them: see [TRANSLATING.md](TRANSLATING.md). It follows the language of Windows when there is a translation; the globe in the sidebar picks another one.
+
 ## Building
 
 `build.bat` uses the C# compiler included with Windows. GitHub Actions builds, tests against the real Task Scheduler and publishes a release on every push to `main`.

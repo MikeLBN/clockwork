@@ -10,3 +10,5 @@
 VERSION text eol=crlf
 *.xaml text eol=crlf
 *.png binary
+lang/*.json text eol=lf
+tools/*.py text eol=lf

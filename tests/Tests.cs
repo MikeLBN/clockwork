@@ -28,6 +28,8 @@ static class Tests
         if (args.Length > 0) { Screen(); return 0; }
         try { Words(); Updates(); Real(); } catch (Exception e) { Console.WriteLine(e); failed++; }
         finally { Clean(); }
+        try { Languages(); } catch (Exception e) { Console.WriteLine(e); failed++; }
+        finally { L.Use("en"); }
         try { Pictures(); } catch (Exception e) { Console.WriteLine(e); failed++; }
         Console.WriteLine(failed == 0 ? "ALL PASSED" : failed + " FAILED");
         return failed == 0 ? 0 : 1;
@@ -94,6 +96,90 @@ static class Tests
         string big = "\\Zażółć 'x'\n\\b\0<Task/>";
         Eq(Engine.Unpack(Engine.Pack(big)), big, "elevation arguments survive");
         Eq(Engine.Elevated("enable", Engine.Pack("\\NoSuchTask\0")), unchecked((int)0x80070002), "elevated copy reports errors");
+    }
+
+    /// <summary>A made-up language: every translated text gets accents, so one that is still plain was missed.</summary>
+    static string Fake(string s)
+    {
+        return System.Text.RegularExpressions.Regex.Replace(s, @"\{\d\}|[aeiouy]", m => m.Value[0] == '{' ? m.Value : "áéíóúý"["aeiouy".IndexOf(m.Value[0])].ToString());
+    }
+
+    static void Languages()
+    {
+        Console.WriteLine("Languages");
+        Eq(string.Join(" ", new[] { 1, 2, 5, 12, 22, 25, 112 }.Select(n => L.Form("pl", n).ToString()).ToArray()), "0 1 2 2 1 2 2", "Polish plurals");
+        Eq(string.Join(" ", new[] { 1, 2, 5, 11, 21, 22 }.Select(n => L.Form("ru", n).ToString()).ToArray()), "0 1 2 2 0 1", "Russian plurals");
+        Eq(L.Form("ja", 5) + " " + L.Form("fr", 0) + " " + L.Form("de", 0) + " " + L.Form("sl", 102), "0 0 1 1", "other plurals");
+
+        Directory.CreateDirectory(@"build\lang");
+        var days = new HashSet<string> { "ddd, MMM d", "MMM d, yyyy", "ddd, MMM d, yyyy", "MMMM yyyy" };
+        string[] file = File.ReadAllLines(@"lang\_template.json");
+        var o = new System.Text.StringBuilder(); string key = null;
+        var lit = new System.Text.RegularExpressions.Regex("^    (\"(?:\\\\.|[^\"\\\\])*\"): (\"\"|\\[)(,?)$");
+        foreach (string l in file)
+        {
+            var m = lit.Match(l);
+            if (m.Success)
+            {
+                key = m.Groups[1].Value; string raw = key.Trim('"'), t = days.Contains(raw) ? key : Fake(key).Replace("\\ú", "\\u").Replace("\\ń", "\\n");
+                o.AppendLine("    " + key + ": " + (m.Groups[2].Value == "[" ? "[" : t + m.Groups[3].Value)); key = t;
+            }
+            else if (l == "      \"\",") o.AppendLine("      " + key + ",");
+            else if (l == "      \"\"") o.AppendLine("      " + key);
+            else o.AppendLine(l.Replace("\"language\": \"\"", "\"language\": \"Fáké\""));
+        }
+        File.WriteAllText(@"build\lang\qps-ploc.json", o.ToString());
+        Ok(L.Available().ContainsKey("en") && L.Available()["qps-ploc"] == "Fáké", "finds a language file next to Clockwork");
+        File.WriteAllText(@"build\lang\xx.json", "{ broken"); Ok(!L.Available().ContainsKey("xx"), "a broken file isn't offered"); L.Use("xx"); Eq(L.Code, "en", "and falls back to English"); File.Delete(@"build\lang\xx.json");
+        L.Use("qps-ploc");
+        Eq(L.T("New task"), "Néw tásk", "translates"); Eq(L.T("Not in the file {0}", 5), "Not in the file 5", "missing text stays English");
+        Eq(L.N(3, "{0} task", "{0} tasks"), "3 tásks", "plural text");
+        Eq(new TriggerModel { Start = new DateTime(2020, 1, 1, 8, 0, 0), Repeat = "PT1H", RepeatFor = "PT10H" }.Describe(), "Evérý dáý át 08:00, thén évérý hóúr fór 10 hóúrs", "a whole sentence");
+        string iso;
+        foreach (string x in new[] { "PT1M", "PT1M30S", "PT1H30M5S", "P2DT3S", "P7D" }) Ok(Fmt.TryDuration(Fmt.Duration(x), out iso) && Fmt.Span(iso) == Fmt.Span(x), "length can be typed back: " + Fmt.Duration(x));
+        Ok(Fmt.TryDuration("90 seconds", out iso) && iso == "PT1M30S", "English units still work");
+
+        // open every window and look for texts nobody translated
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        Theme.Force = true; Theme.Start(app);
+        var plain = new SortedSet<string>();
+        var w = new MainWindow(DemoData(), null) { Width = 1240, Height = 760 }; w.Show(); w.SelectTask("\\Backups\\Back up documents");
+        w.ShowHistory(new History { On = false }); Look(w, plain); Shot(w, "language-main");
+        ContextMenu cm = w.Menu(); foreach (MenuItem i in cm.Items.OfType<MenuItem>()) Plain(i.Header as string, plain);
+        cm = w.LanguageMenu(); cm.PlacementTarget = w; cm.IsOpen = true; Part(cm, "language-menu"); cm.IsOpen = false;
+        w.SelectView("failed"); w.SelectTask("\\Updaters\\Update media player"); Look(w, plain);
+        foreach (TriggerKind k in Enum.GetValues(typeof(TriggerKind)))
+        {
+            if (k == TriggerKind.Other) continue;
+            TaskDoc d = Doc("x", "", new TriggerModel { Kind = k, Repeat = k == TriggerKind.Idle ? "" : "PT5M", RepeatFor = k == TriggerKind.Idle ? "" : "PT1H", Until = DateTime.Today.AddYears(2) }); d.OnlyIdle = true; d.MaintainEvery = "P2D"; d.Retry = "PT5M|3";
+            Plain(d.ReadTriggers()[0].Describe(), plain); foreach (string c in d.Conditions) Plain(c, plain);
+            var e = new EditorWindow(d, "\\", "x", null, new List<string> { "\\" }, new List<string>()) { Quiet = true, WindowStartupLocation = WindowStartupLocation.Manual }; e.Show();
+            Look(e, plain); if (k == TriggerKind.Weekly) Shot(e, "language-editor"); e.Close();
+        }
+        var cw = new ConnectWindow(); cw.Show(); Look(cw, plain); cw.Close();
+        for (uint c = 0x41300; c <= 0x41307; c++) Plain(Results.Describe((int)c), plain);
+        w.Close();
+        foreach (string p in plain) Console.WriteLine("        not translated: " + p);
+        Eq(plain.Count, 0, "every text in every window is translated");
+    }
+
+    static void Look(Window w, ISet<string> plain)
+    {
+        w.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
+        foreach (TextBlock t in Find<TextBlock>(w)) Plain(t.Text, plain);
+        foreach (ComboBox c in Find<ComboBox>(w)) foreach (object i in c.Items) Plain(i.ToString(), plain);
+        foreach (FrameworkElement f in Find<FrameworkElement>(w)) { Plain(f.ToolTip as string, plain); if (f is TextBox) Plain(f.Tag as string, plain); }
+    }
+
+    static readonly string[] Data = DemoData().Tasks.SelectMany(t => new[] { t.Name, t.Folder.Trim('\\'), new TaskDoc(t.Xml).Description }).Concat(new[] { "Clockwork", "Microsoft › Windows › Defrag", "PC", "Log", "xml", "XML", "Windows", "Windows XP", "Windows 7", "Windows 8", "English" }).ToArray();
+
+    static void Plain(string s, ISet<string> plain)
+    {
+        if (string.IsNullOrEmpty(s) || Data.Contains(s) || s.StartsWith("\\") || s.Contains("robocopy") || s.Contains("Microsoft-") || s.Contains(":\\") || s.Contains("/")) return;
+        // one leftover English word with a plain vowel, that isn't a day, month, account or program name
+        string r = System.Text.RegularExpressions.Regex.Replace(s, "\"[^\"]*\"|(Mon|Tue|Wed|Thu|Fri|Sat|Sun|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*", "");
+        foreach (string me in new[] { Who.Short(Who.MyId), Environment.MachineName }) r = r.Replace(me, "");
+        if (System.Text.RegularExpressions.Regex.IsMatch(r, @"[a-z]*[aeiou][a-z]+[aeiou]?|[A-Za-z]+[aeiou]")) plain.Add(s);
     }
 
     static void Updates()
@@ -336,8 +422,6 @@ static class Tests
     static void Pictures()
     {
         Console.WriteLine("Pictures");
-        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        Theme.Start(app);
         foreach (bool dark in new[] { false, true })
         {
             Theme.Force = dark; Theme.Apply();

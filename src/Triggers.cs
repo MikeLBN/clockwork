@@ -230,27 +230,27 @@ namespace Clockwork
         public string Problem()
         {
             if (Kind == TriggerKind.Other) return null;
-            if ((Kind == TriggerKind.Weekly || Kind == TriggerKind.MonthlyDow) && Days.Count == 0) return "Pick at least one day of the week.";
-            if (Kind == TriggerKind.Monthly && MonthDays.Count == 0 && !LastDay) return "Enter at least one day of the month.";
-            if (Kind == TriggerKind.MonthlyDow && Weeks.Count == 0) return "Pick at least one week of the month.";
-            if ((Kind == TriggerKind.Monthly || Kind == TriggerKind.MonthlyDow) && Months.Count == 0) return "Pick at least one month.";
-            if ((Kind == TriggerKind.Daily && Interval > 365) || (Kind == TriggerKind.Weekly && Interval > 52)) return "Windows allows at most 365 days or 52 weeks between runs.";
-            if (Kind == TriggerKind.AfterTask && AfterPath == "") return "Choose the task to wait for.";
+            if ((Kind == TriggerKind.Weekly || Kind == TriggerKind.MonthlyDow) && Days.Count == 0) return L.T("Pick at least one day of the week.");
+            if (Kind == TriggerKind.Monthly && MonthDays.Count == 0 && !LastDay) return L.T("Enter at least one day of the month.");
+            if (Kind == TriggerKind.MonthlyDow && Weeks.Count == 0) return L.T("Pick at least one week of the month.");
+            if ((Kind == TriggerKind.Monthly || Kind == TriggerKind.MonthlyDow) && Months.Count == 0) return L.T("Pick at least one month.");
+            if ((Kind == TriggerKind.Daily && Interval > 365) || (Kind == TriggerKind.Weekly && Interval > 52)) return L.T("Windows allows at most 365 days or 52 weeks between runs.");
+            if (Kind == TriggerKind.AfterTask && AfterPath == "") return L.T("Choose the task to wait for.");
             if (Kind == TriggerKind.Event && Query == "")
             {
-                if (Log.Trim() == "") return "Choose an event log.";
-                if (Source.Contains("'")) return "The event source can't contain an apostrophe.";
+                if (Log.Trim() == "") return L.T("Choose an event log.");
+                if (Source.Contains("'")) return L.T("The event source can't contain an apostrophe.");
                 int n;
-                if (Numbers(EventIds).Any(x => !int.TryParse(x, out n) || n < 0 || n > 65535)) return "Event IDs are numbers from 0 to 65535.";
+                if (Numbers(EventIds).Any(x => !int.TryParse(x, out n) || n < 0 || n > 65535)) return L.T("Event IDs are numbers from 0 to 65535.");
             }
             TimeSpan? every = Fmt.Span(Repeat), span = Fmt.Span(RepeatFor);
             if (every != null)
             {
-                if (every.Value.TotalMinutes < 1) return "The fastest repeat is every minute.";
-                if (every.Value.TotalDays > 31) return "The slowest repeat is every 31 days.";
-                if (span != null && every.Value > span.Value) return "The repeat interval is longer than the time it repeats for.";
+                if (every.Value.TotalMinutes < 1) return L.T("The fastest repeat is every minute.");
+                if (every.Value.TotalDays > 31) return L.T("The slowest repeat is every 31 days.");
+                if (span != null && every.Value > span.Value) return L.T("The repeat interval is longer than the time it repeats for.");
             }
-            if (Until != null && Until.Value <= (Timed ? Start : From ?? DateTime.MinValue)) return "It expires before it starts.";
+            if (Until != null && Until.Value <= (Timed ? Start : From ?? DateTime.MinValue)) return L.T("It expires before it starts.");
             return null;
         }
 
@@ -258,78 +258,84 @@ namespace Clockwork
 
         public string Describe()
         {
-            string at = " at " + Fmt.Time(Start), s;
-            bool sub = false;
-            string months = Months.Count == 12 ? "" : " in " + string.Join(", ", Months.Select(m => Fmt.MonthName(m)).ToArray());
+            string at = Fmt.Time(Start), s;
+            string months = string.Join(", ", Months.Select(m => Fmt.MonthName(m)).ToArray());
             switch (Kind)
             {
-                case TriggerKind.Once: s = "Once, " + Fmt.Date(Start) + at; break;
-                case TriggerKind.Daily: s = (Interval == 1 ? "Every day" : "Every " + Interval + " days") + at; break;
-                case TriggerKind.Weekly: s = DayText() + at + (Interval > 1 ? ", every " + Interval + " weeks" : ""); break;
+                case TriggerKind.Once: s = L.T("Once, {0} at {1}", Fmt.Date(Start), at); break;
+                case TriggerKind.Daily: s = Interval == 1 ? L.T("Every day at {0}", at) : L.N(Interval, "Every {0} day at {1}", "Every {0} days at {1}", at); break;
+                case TriggerKind.Weekly:
+                    s = L.T("{0} at {1}", DayText(), at);
+                    if (Interval > 1) s = L.N(Interval, "{1}, every {0} week", "{1}, every {0} weeks", s);
+                    break;
                 case TriggerKind.Monthly:
                     var md = MonthDays.Select(d => d.ToString()).ToList();
-                    if (LastDay) md.Add("last");
-                    s = "Monthly" + (md.Count == 1 && LastDay ? " on the last day" : " on day " + string.Join(", ", md.ToArray())) + at + months;
+                    if (LastDay) md.Add(L.T("last"));
+                    s = md.Count == 1 && LastDay ? L.T("Monthly on the last day at {0}", at) : L.T("Monthly on day {0} at {1}", string.Join(", ", md.ToArray()), at);
+                    if (Months.Count < 12) s = L.T("{0} in {1}", s, months);
                     break;
                 case TriggerKind.MonthlyDow:
-                    s = "Monthly on the " + string.Join(", ", Weeks.Select(w => WeekName(w).ToLowerInvariant()).ToArray()) + " " + (Days.Count == 7 ? "day of the week" : DayText()) + at + months;
+                    s = L.T("Monthly on the {0} {1} at {2}", string.Join(", ", Weeks.Select(w => L.Lower(WeekName(w))).ToArray()), Days.Count == 7 ? L.T("day of the week") : DayText(), at);
+                    if (Months.Count < 12) s = L.T("{0} in {1}", s, months);
                     break;
-                case TriggerKind.Logon: s = "When " + Person() + " in"; break;
-                case TriggerKind.Startup: s = "When Windows starts"; break;
-                case TriggerKind.Idle: s = "When the PC is idle"; break;
-                case TriggerKind.Created: s = "When the task is created or changed"; break;
-                case TriggerKind.Session:
-                    s = "When " + (User == "" ? "anyone" : Who.IsMe(User) ? "you" : Who.Short(User)) + " " + StateText();
-                    break;
+                case TriggerKind.Logon: s = Person(L.T("When anyone signs in"), L.T("When you sign in"), L.T("When {0} signs in", Who.Short(User))); break;
+                case TriggerKind.Startup: s = L.T("When Windows starts"); break;
+                case TriggerKind.Idle: s = L.T("When the PC is idle"); break;
+                case TriggerKind.Created: s = L.T("When the task is created or changed"); break;
+                case TriggerKind.Session: s = StateText(Who.Short(User)); break;
                 case TriggerKind.AfterTask:
-                    s = "After \"" + AfterPath.Substring(AfterPath.LastIndexOf('\\') + 1) + "\" " + (AfterResult == "ok" ? "succeeds" : AfterResult == "bad" ? "fails" : "finishes");
+                    string task = AfterPath.Substring(AfterPath.LastIndexOf('\\') + 1);
+                    s = AfterResult == "ok" ? L.T("After \"{0}\" succeeds", task) : AfterResult == "bad" ? L.T("After \"{0}\" fails", task) : L.T("After \"{0}\" finishes", task);
                     break;
                 case TriggerKind.Event:
                     EventPreset p = EventPreset.All.FirstOrDefault(x => x.Matches(this));
-                    s = p != null ? "When " + p.Phrase : Query != "" ? "On a custom Windows event" : "On event " + (EventIds == "" ? "" : EventIds + " ") + "from " + (Source != "" ? Source : Log);
+                    string from = Source != "" ? Source : Log;
+                    s = p != null ? L.T(p.Phrase) : Query != "" ? L.T("On a custom Windows event") : EventIds == "" ? L.T("On any event from {0}", from) : L.T("On event {0} from {1}", EventIds, from);
                     break;
-                default: s = source != null && source.Name.LocalName == "WnfStateChangeTrigger" ? "When Windows signals a change" : "Custom trigger"; break;
+                default: s = source != null && source.Name.LocalName == "WnfStateChangeTrigger" ? L.T("When Windows signals a change") : L.T("Custom trigger"); break;
             }
             if (Repeat != "")
             {
-                string every = "every " + Fmt.Every(Repeat);
-                sub = (Kind == TriggerKind.Once || (Kind == TriggerKind.Daily && Interval == 1)) && (RepeatFor == "" || RepeatFor == "P1D" || RepeatFor == "PT24H");
-                s = sub ? "Every " + Fmt.Every(Repeat) : s + ", then " + every + (RepeatFor == "" ? "" : " for " + Fmt.Duration(RepeatFor));
+                bool all = (Kind == TriggerKind.Once || (Kind == TriggerKind.Daily && Interval == 1)) && (RepeatFor == "" || RepeatFor == "P1D" || RepeatFor == "PT24H");
+                if (all) s = Fmt.Every(Repeat);
+                else
+                {
+                    s = L.T("{0}, then {1}", s, L.Lower(Fmt.Every(Repeat)));
+                    if (RepeatFor != "") s = L.T("{0} for {1}", s, Fmt.Duration(RepeatFor));
+                }
             }
-            if (Delay != "" && Fmt.Span(Delay) != TimeSpan.Zero) s += ", after " + Fmt.Duration(Delay);
-            if (RandomDelay != "" && Fmt.Span(RandomDelay) != TimeSpan.Zero) s += ", up to " + Fmt.Duration(RandomDelay) + " later";
-            if (Timed && Start > DateTime.Now && Kind != TriggerKind.Once && Start.Date > DateTime.Today.AddDays(1)) s += ", from " + Fmt.Date(Start);
-            if (Until != null) s += (Until < DateTime.Now ? ", expired " : ", until ") + Fmt.Date(Until.Value);
-            return Enabled ? s : s + " (off)";
+            if (Delay != "" && Fmt.Span(Delay) != TimeSpan.Zero) s = L.T("{0}, after {1}", s, Fmt.Duration(Delay));
+            if (RandomDelay != "" && Fmt.Span(RandomDelay) != TimeSpan.Zero) s = L.T("{0}, up to {1} later", s, Fmt.Duration(RandomDelay));
+            if (Timed && Start > DateTime.Now && Kind != TriggerKind.Once && Start.Date > DateTime.Today.AddDays(1)) s = L.T("{0}, from {1}", s, Fmt.Date(Start));
+            if (Until != null) s = Until < DateTime.Now ? L.T("{0}, expired {1}", s, Fmt.Date(Until.Value)) : L.T("{0}, until {1}", s, Fmt.Date(Until.Value));
+            return Enabled ? s : L.T("{0} (off)", s);
         }
 
-        string Person() { return User == "" ? "anyone signs" : Who.IsMe(User) ? "you sign" : Who.Short(User) + " signs"; }
+        string Person(string anyone, string you, string other) { return User == "" ? anyone : Who.IsMe(User) ? you : other; }
 
-        string StateText()
+        string StateText(string who)
         {
-            bool me = User != "" && Who.IsMe(User);
-            string v = me ? "" : "s";
             switch (State)
             {
-                case "SessionLock": return "lock" + v + " the PC";
-                case "SessionUnlock": return "unlock" + v + " the PC";
-                case "RemoteConnect": return "connect" + v + " by remote desktop";
-                case "RemoteDisconnect": return "disconnect" + v + " from remote desktop";
-                case "ConsoleConnect": return "switch" + (me ? "" : "es") + " to this PC's screen";
-                default: return "leave" + v + " this PC's screen";
+                case "SessionLock": return Person(L.T("When anyone locks the PC"), L.T("When you lock the PC"), L.T("When {0} locks the PC", who));
+                case "SessionUnlock": return Person(L.T("When anyone unlocks the PC"), L.T("When you unlock the PC"), L.T("When {0} unlocks the PC", who));
+                case "RemoteConnect": return Person(L.T("When anyone connects by remote desktop"), L.T("When you connect by remote desktop"), L.T("When {0} connects by remote desktop", who));
+                case "RemoteDisconnect": return Person(L.T("When anyone disconnects from remote desktop"), L.T("When you disconnect from remote desktop"), L.T("When {0} disconnects from remote desktop", who));
+                case "ConsoleConnect": return Person(L.T("When anyone switches to this PC's screen"), L.T("When you switch to this PC's screen"), L.T("When {0} switches to this PC's screen", who));
+                default: return Person(L.T("When anyone leaves this PC's screen"), L.T("When you leave this PC's screen"), L.T("When {0} leaves this PC's screen", who));
             }
         }
 
         string DayText()
         {
-            if (Days.Count == 7) return "Every day";
+            if (Days.Count == 7) return L.T("Every day");
             bool sat = Days.Contains(DayOfWeek.Saturday), sun = Days.Contains(DayOfWeek.Sunday);
-            if (Days.Count == 5 && !sat && !sun) return "Weekdays";
-            if (Days.Count == 2 && sat && sun) return "Weekends";
+            if (Days.Count == 5 && !sat && !sun) return L.T("Weekdays");
+            if (Days.Count == 2 && sat && sun) return L.T("Weekends");
             return string.Join(", ", Fmt.Week().Where(d => Days.Contains(d)).Select(d => Fmt.DayName(d)).ToArray());
         }
 
-        public static string WeekName(int w) { return new[] { "", "First", "Second", "Third", "Fourth", "Last" }[w]; }
+        public static string WeekName(int w) { return new[] { "", L.T("First"), L.T("Second"), L.T("Third"), L.T("Fourth"), L.T("Last") }[w]; }
 
         // ---- when it fires
 
@@ -397,13 +403,13 @@ namespace Clockwork
     {
         public string Name, Phrase, Log, Source, Ids;
         public static readonly EventPreset[] All = {
-            new EventPreset { Name = "PC wakes from sleep", Phrase = "the PC wakes from sleep", Log = "System", Source = "Microsoft-Windows-Power-Troubleshooter", Ids = "1" },
-            new EventPreset { Name = "PC goes to sleep", Phrase = "the PC goes to sleep", Log = "System", Source = "Microsoft-Windows-Kernel-Power", Ids = "42" },
-            new EventPreset { Name = "Network connects", Phrase = "a network connects", Log = "Microsoft-Windows-NetworkProfile/Operational", Source = "Microsoft-Windows-NetworkProfile", Ids = "10000" },
-            new EventPreset { Name = "Network disconnects", Phrase = "a network disconnects", Log = "Microsoft-Windows-NetworkProfile/Operational", Source = "Microsoft-Windows-NetworkProfile", Ids = "10001" },
-            new EventPreset { Name = "A program crashes", Phrase = "a program crashes", Log = "Application", Source = "Application Error", Ids = "1000" },
-            new EventPreset { Name = "A Windows update is installed", Phrase = "a Windows update is installed", Log = "System", Source = "Microsoft-Windows-WindowsUpdateClient", Ids = "19" },
-            new EventPreset { Name = "Windows wasn't shut down properly", Phrase = "Windows restarts after a crash or power cut", Log = "System", Source = "Microsoft-Windows-Kernel-Power", Ids = "41" } };
+            new EventPreset { Name = L.K("PC wakes from sleep"), Phrase = L.K("When the PC wakes from sleep"), Log = "System", Source = "Microsoft-Windows-Power-Troubleshooter", Ids = "1" },
+            new EventPreset { Name = L.K("PC goes to sleep"), Phrase = L.K("When the PC goes to sleep"), Log = "System", Source = "Microsoft-Windows-Kernel-Power", Ids = "42" },
+            new EventPreset { Name = L.K("Network connects"), Phrase = L.K("When a network connects"), Log = "Microsoft-Windows-NetworkProfile/Operational", Source = "Microsoft-Windows-NetworkProfile", Ids = "10000" },
+            new EventPreset { Name = L.K("Network disconnects"), Phrase = L.K("When a network disconnects"), Log = "Microsoft-Windows-NetworkProfile/Operational", Source = "Microsoft-Windows-NetworkProfile", Ids = "10001" },
+            new EventPreset { Name = L.K("A program crashes"), Phrase = L.K("When a program crashes"), Log = "Application", Source = "Application Error", Ids = "1000" },
+            new EventPreset { Name = L.K("A Windows update is installed"), Phrase = L.K("When a Windows update is installed"), Log = "System", Source = "Microsoft-Windows-WindowsUpdateClient", Ids = "19" },
+            new EventPreset { Name = L.K("Windows wasn't shut down properly"), Phrase = L.K("When Windows restarts after a crash or power cut"), Log = "System", Source = "Microsoft-Windows-Kernel-Power", Ids = "41" } };
 
         public bool Matches(TriggerModel t) { return t.Query == "" && t.Log == Log && t.Source == Source && t.EventIds == Ids; }
         public void Apply(TriggerModel t) { t.Query = ""; t.Log = Log; t.Source = Source; t.EventIds = Ids; }

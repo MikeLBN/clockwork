@@ -50,22 +50,22 @@ namespace Clockwork
         public string Search;
         public string Path { get { return Info.Path; } }
         public string Name { get { return Info.Name; } }
-        public string Folder { get { return Info.Folder == "\\" ? "Main folder" : Info.Folder.Trim('\\').Replace("\\", " › "); } }
+        public string Folder { get { return Info.Folder == "\\" ? L.T("Main folder") : Info.Folder.Trim('\\').Replace("\\", " › "); } }
         public string Sub { get { return Info.Folder == "\\" ? "" : Folder; } }
         public bool IsWindows { get { return Info.Folder == "\\Microsoft" || Info.Folder.StartsWith("\\Microsoft\\"); } }
         public string Schedule { get; private set; }
         public bool Enabled { get { return Info.Enabled; } }
         public bool IsRunning { get { return Info.State == 4; } }
         public bool Failed { get { return !IsRunning && Info.LastRun != null && Results.IsBad(Info.LastResult, Doc.Command); } }
-        public string NextText { get { return !Enabled ? "Off" : Info.NextRun == null ? "" : Fmt.When(Info.NextRun); } }
+        public string NextText { get { return !Enabled ? L.T("Off") : Info.NextRun == null ? "" : Fmt.When(Info.NextRun); } }
         public string LastText { get { return Info.LastRun == null ? "" : Fmt.When(Info.LastRun); } }
         public string ResultText
         {
             get
             {
-                if (IsRunning) return "Running now";
-                if (Info.LastRun == null) return "Never run";
-                return Failed ? Results.Describe(Info.LastResult) : "Succeeded";
+                if (IsRunning) return L.T("Running now");
+                if (Info.LastRun == null) return L.T("Never run");
+                return Failed ? Results.Describe(Info.LastResult) : L.T("Succeeded");
             }
         }
         public string Kind { get { return IsRunning ? "running" : !Enabled ? "off" : Failed ? "bad" : Info.LastRun == null ? "off" : "ok"; } }
@@ -73,8 +73,8 @@ namespace Clockwork
         {
             get
             {
-                string s = IsRunning ? "Running now" : Info.LastRun == null ? "Never run" : ResultText + " · " + LastText;
-                return Enabled ? s : "Turned off · " + s;
+                string s = IsRunning ? L.T("Running now") : Info.LastRun == null ? L.T("Never run") : ResultText + " · " + LastText;
+                return Enabled ? s : L.T("Turned off · {0}", s);
             }
         }
         public string NextLine
@@ -85,7 +85,7 @@ namespace Clockwork
                 // Windows only tells the next run; the ones after it are worked out here
                 List<DateTime> l = TaskDoc.NextRuns(Doc.ReadTriggers(), Info.NextRun.Value, 3);
                 l.Insert(0, Info.NextRun.Value);
-                return "Next: " + string.Join("\n", l.Select((d, i) => (i > 0 ? "then " : "") + Fmt.When(d)).ToArray());
+                return string.Join("\n", l.Select((d, i) => i == 0 ? L.T("Next: {0}", Fmt.When(d)) : L.T("then {0}", Fmt.When(d))).ToArray());
             }
         }
         public string Description { get { return Doc.Description; } }
@@ -95,12 +95,12 @@ namespace Clockwork
             get
             {
                 var l = Doc.ReadTriggers().Select(t => t.Describe()).ToList();
-                if (l.Count == 0) l.Add("Only when started by hand");
+                if (l.Count == 0) l.Add(L.T("Only when started by hand"));
                 return l;
             }
         }
         public string RunsAs { get { return Doc.RunsAs; } }
-        public List<string> Conditions { get { var l = Doc.Conditions; if (l.Count == 0) l.Add("None"); return l; } }
+        public List<string> Conditions { get { var l = Doc.Conditions; if (l.Count == 0) l.Add(L.T("None")); return l; } }
     }
 
     public class NavItem : INotifyPropertyChanged
@@ -138,7 +138,7 @@ namespace Clockwork
         {
             demo = demoData != null;
             select = selectPath;
-            Title = "Clockwork" + (Engine.IsAdmin && !demo ? " (administrator)" : "");
+            Title = Engine.IsAdmin && !demo ? L.T("{0} (administrator)", "Clockwork") : "Clockwork";
             Icon = UI.AppIcon();
             MinWidth = 820; MinHeight = 480;
             Width = Math.Min(1320, SystemParameters.WorkArea.Width - 40);
@@ -168,7 +168,7 @@ namespace Clockwork
             Wire();
             Heads();
             if (demo) { Merge(demoData); return; }
-            F<Button>("bAdmin").Visibility = Engine.IsAdmin ? Visibility.Collapsed : Visibility.Visible;
+            F<Button>("bAdmin").Visibility = Engine.IsAdmin || Engine.Server != null ? Visibility.Collapsed : Visibility.Visible;
             Loaded += (s, e) => { Reload(true); if (Program.Version != "0.0.0") CheckUpdate(false); };
             Activated += (s, e) => { if (loaded) Reload(true); timer.Start(); };
             Deactivated += (s, e) => timer.Stop();         // nothing runs while you're elsewhere
@@ -201,13 +201,15 @@ namespace Clockwork
             F<Button>("bImport").Click += (s, e) => ImportDialog();
             F<TextBlock>("updateText").Text = "v" + Program.Version;
             F<Button>("bUpdate").Click += (s, e) => { if (update == null) CheckUpdate(true); else InstallUpdate(); };
+            F<TextBlock>("pcText").Text = Engine.Server ?? L.T("This PC");
+            F<Button>("bLang").Click += (s, e) => Open(LanguageMenu(), F<Button>("bLang"));
             F<Button>("bPc").Click += (s, e) => PickPc();
             F<Button>("bAdmin").Click += (s, e) => { if (Program.RestartAsAdmin(shown == null ? null : shown.Path)) Close(); };
             F<Button>("bRun").Click += (s, e) => { if (shown != null) Do(shown.IsRunning ? "stop" : "run", Picked()); };
             F<Button>("bEdit").Click += (s, e) => Edit();
             F<Button>("bMore").Click += (s, e) => Open(Menu(), F<Button>("bMore"));
             F<Button>("bEmpty").Click += (s, e) => EmptyAction();
-            F<Button>("bHistory").Click += (s, e) => Run(() => Engine.Change("history", new[] { "\\" }, null, null, null), "History is on. New runs will show up here.");
+            F<Button>("bHistory").Click += (s, e) => Run(() => Engine.Change("history", new[] { "\\" }, null, null, null), L.T("History is on. New runs will show up here."));
             F<Button>("mRun").Click += (s, e) => Do("run", Picked());
             F<Button>("mOn").Click += (s, e) => Do("enable", Picked());
             F<Button>("mOff").Click += (s, e) => Do("disable", Picked());
@@ -268,14 +270,14 @@ namespace Clockwork
         {
             string was = nav.SelectedItem == null ? null : ((NavItem)nav.SelectedItem).Id;
             views.Clear();
-            AddView("mine", "My tasks", "iUser", r => !r.IsWindows);
-            AddView("running", "Running", "iPlay", r => r.IsRunning);
-            AddView("failed", "Failed", "iAlert", r => !r.IsWindows && r.Failed && r.Enabled);
-            AddView("off", "Turned off", "iOff", r => !r.IsWindows && !r.Enabled);
-            AddView("windows", "Windows", "iWindows", r => r.IsWindows);
-            AddView("all", "All tasks", "iAll", r => true);
+            AddView("mine", L.T("My tasks"), "iUser", r => !r.IsWindows);
+            AddView("running", L.T("Running"), "iPlay", r => r.IsRunning);
+            AddView("failed", L.T("Failed"), "iAlert", r => !r.IsWindows && r.Failed && r.Enabled);
+            AddView("off", L.T("Turned off"), "iOff", r => !r.IsWindows && !r.Enabled);
+            AddView("windows", L.T("Windows"), "iWindows", r => r.IsWindows);
+            AddView("all", L.T("All tasks"), "iAll", r => true);
             var own = folders.Where(f => f != "\\" && f != "\\Microsoft" && !f.StartsWith("\\Microsoft\\")).OrderBy(f => f, StringComparer.CurrentCultureIgnoreCase).ToList();
-            views.Add(new NavItem { IsHeader = true, Text = "Folders" });
+            views.Add(new NavItem { IsHeader = true, Text = L.T("Folders") });
             {
                 foreach (string f in own)
                 {
@@ -328,7 +330,7 @@ namespace Clockwork
         {
             foreach (Button b in F<Grid>("heads").Children)
             {
-                string k = (string)b.Tag, t = k == "name" ? "Name" : k == "schedule" ? "Schedule" : k == "next" ? "Next run" : "Last run";
+                string k = (string)b.Tag, t = k == "name" ? L.T("Name") : k == "schedule" ? L.T("Schedule") : k == "next" ? L.T("Next run") : L.T("Last run");
                 b.Content = t + (k == sort ? (down ? "  ↓" : "  ↑") : "");
             }
         }
@@ -348,10 +350,10 @@ namespace Clockwork
             var v = nav.SelectedItem as NavItem;
             string id = v == null ? "" : v.Id;
             bool q = search.Text.Trim() != "";
-            F<TextBlock>("emptyText").Text = !loaded && !demo ? "Loading tasks…" : q ? "Nothing here matches \"" + search.Text.Trim() + "\""
-                : id == "running" ? "Nothing is running right now" : id == "failed" ? "No failed tasks" : id == "off" ? "No tasks are turned off" : "No tasks here yet";
+            F<TextBlock>("emptyText").Text = !loaded && !demo ? L.T("Loading tasks…") : q ? L.T("Nothing here matches \"{0}\"", search.Text.Trim())
+                : id == "running" ? L.T("Nothing is running right now") : id == "failed" ? L.T("No failed tasks") : id == "off" ? L.T("No tasks are turned off") : L.T("No tasks here yet");
             Button b = F<Button>("bEmpty");
-            b.Content = q ? "Search all tasks" : "New task";
+            b.Content = q ? L.T("Search all tasks") : L.T("New task");
             b.Visibility = (loaded || demo) && (q ? id != "all" : id == "mine" || id.StartsWith("f:")) ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -414,7 +416,7 @@ namespace Clockwork
                     Merge(s);
                 } while (again);
             }
-            catch (Exception e) { Toast("Can't reach Task Scheduler: " + e.Message); }
+            catch (Exception e) { Toast(L.T("Can't reach Task Scheduler: {0}", e.Message)); }
             finally { loading = false; }
         }
 
@@ -463,14 +465,14 @@ namespace Clockwork
             details.Visibility = p.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             F<ScrollViewer>("one").Visibility = p.Length == 1 ? Visibility.Visible : Visibility.Collapsed;
             F<StackPanel>("many").Visibility = p.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
-            F<TextBlock>("manyText").Text = p.Length + " tasks selected";
+            F<TextBlock>("manyText").Text = L.N(p.Length, "{0} task selected", "{0} tasks selected");
             TaskRow r = p.Length == 1 ? p[0] : null;
             if (r == shown) return;
             bool other = shown == null || r == null || shown.Path != r.Path;
             shown = r;
             if (r == null) return;
             details.DataContext = r;
-            F<TextBlock>("runText").Text = r.IsRunning ? "Stop" : "Run now";
+            F<TextBlock>("runText").Text = r.IsRunning ? L.T("Stop") : L.T("Run now");
             F<Path>("runIcon").Data = UI.Res<Geometry>(r.IsRunning ? "iStop" : "iPlay");
             F<Button>("bRun").IsEnabled = r.Enabled || r.IsRunning;
             if (other) { F<ScrollViewer>("one").ScrollToTop(); F<ItemsControl>("history").ItemsSource = null; }
@@ -488,9 +490,40 @@ namespace Clockwork
         {
             F<ItemsControl>("history").ItemsSource = h.Runs;
             TextBlock n = F<TextBlock>("histNote");
-            n.Text = h.Error ?? (!h.On ? "Windows isn't recording task history." : h.Runs.Count == 0 ? "No runs recorded yet." : "");
+            n.Text = h.Error ?? (!h.On ? L.T("Windows isn't recording task history.") : h.Runs.Count == 0 ? L.T("No runs recorded yet.") : "");
             n.Visibility = n.Text == "" ? Visibility.Collapsed : Visibility.Visible;
             F<Button>("bHistory").Visibility = h.On || h.Error != null ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        // ---- language
+
+        public ContextMenu LanguageMenu()
+        {
+            var m = new ContextMenu();
+            string now = L.Chosen;
+            Action<string, string> add = (text, code) =>
+            {
+                MenuItem i = UI.Item(text, "iCheck", "", true, () => { if (code != now) SetLanguage(code); });
+                if (code != now) i.Icon = null;
+                m.Items.Add(i);
+            };
+            add(L.T("Same as Windows"), "");
+            foreach (KeyValuePair<string, string> l in L.Available()) add(l.Value, l.Key);
+            m.Items.Add(new Separator());
+            m.Items.Add(UI.Item(L.T("Add your language"), "iOpen", "", true, () => Process.Start("https://github.com/MikeLBN/clockwork/blob/main/TRANSLATING.md")));
+            return m;
+        }
+
+        /// <summary>Every text is made when its window is, so a new window is all it takes.</summary>
+        void SetLanguage(string code)
+        {
+            L.Chosen = code;
+            L.Start();
+            var w = new MainWindow(null, shown == null ? null : shown.Path) { WindowStartupLocation = WindowStartupLocation.Manual, Left = Left, Top = Top, Width = Width, Height = Height };
+            w.Show();
+            Application.Current.MainWindow = w;
+            timer.Stop();
+            Close();
         }
 
         // ---- updates
@@ -502,14 +535,14 @@ namespace Clockwork
         {
             if (updating) return;
             updating = true;
-            if (asked) Toast("Checking for updates…");
+            if (asked) Toast(L.T("Checking for updates…"));
             try
             {
                 Release r = await Task.Run(() => Updater.Latest());
                 if (r.Version > Updater.Current) { ShowUpdate(r); if (asked) InstallUpdate(); }
-                else if (asked) Toast("You have the newest version.");
+                else if (asked) Toast(L.T("You have the newest version."));
             }
-            catch (Exception e) { if (asked) Toast("Couldn't check for updates: " + e.Message); }   // offline at start: say nothing
+            catch (Exception e) { if (asked) Toast(L.T("Couldn't check for updates: {0}", e.Message)); }   // offline at start: say nothing
             finally { updating = false; }
         }
 
@@ -518,18 +551,18 @@ namespace Clockwork
             update = r;
             Button b = F<Button>("bUpdate");
             b.Style = UI.Res<Style>("Primary");
-            b.ToolTip = "You have v" + Program.Version;
-            F<TextBlock>("updateText").Text = "Update to v" + r.Version;
+            b.ToolTip = L.T("You have v{0}", Program.Version);
+            F<TextBlock>("updateText").Text = L.T("Update to v{0}", r.Version);
         }
 
         async void InstallUpdate()
         {
             Release r = update;
             string notes = r.Notes.Length > 600 ? r.Notes.Substring(0, 600).TrimEnd() + "…" : r.Notes;
-            if (!Dialogs.Ask(this, "Update to v" + r.Version + "?", (notes == "" ? "" : notes + "\n\n") + "Clockwork closes and opens again. Your tasks aren't affected.", "Update", false)) return;
+            if (!Dialogs.Ask(this, L.T("Update to v{0}?", r.Version), (notes == "" ? "" : notes + "\n\n") + L.T("Clockwork closes and opens again. Your tasks aren't affected."), L.T("Update"), false)) return;
             Button b = F<Button>("bUpdate");
             b.IsEnabled = false;
-            F<TextBlock>("updateText").Text = "Updating…";
+            F<TextBlock>("updateText").Text = L.T("Updating…");
             try
             {
                 if (await Task.Run(() => Updater.InstallHere(r)))
@@ -539,9 +572,9 @@ namespace Clockwork
                     Application.Current.Shutdown();
                     return;
                 }
-                Toast("Canceled: this folder needs administrator permission.");
+                Toast(L.T("Canceled: this folder needs administrator permission."));
             }
-            catch (Exception e) { Dialogs.Tell(this, "The update didn't work", e.Message + " You still have v" + Program.Version + "."); }
+            catch (Exception e) { Dialogs.Tell(this, L.T("The update didn't work"), L.T("{0} You still have v{1}.", e.Message, Program.Version)); }
             b.IsEnabled = true;
             ShowUpdate(r);
         }
@@ -561,26 +594,26 @@ namespace Clockwork
             if (p.Length == 0) return null;
             var m = new ContextMenu();
             bool one = p.Length == 1;
-            m.Items.Add(UI.Item("Run now", "iPlay", "Ctrl+R", p.Any(r => r.Enabled && !r.IsRunning), () => Do("run", p.Where(r => r.Enabled && !r.IsRunning).ToArray())));
-            if (p.Any(r => r.IsRunning)) m.Items.Add(UI.Item("Stop", "iStop", "", true, () => Do("stop", p.Where(r => r.IsRunning).ToArray())));
+            m.Items.Add(UI.Item(L.T("Run now"), "iPlay", "Ctrl+R", p.Any(r => r.Enabled && !r.IsRunning), () => Do("run", p.Where(r => r.Enabled && !r.IsRunning).ToArray())));
+            if (p.Any(r => r.IsRunning)) m.Items.Add(UI.Item(L.T("Stop"), "iStop", "", true, () => Do("stop", p.Where(r => r.IsRunning).ToArray())));
             bool on = p[0].Enabled;
-            m.Items.Add(UI.Item(on ? "Turn off" : "Turn on", "iOff", "Space", true, () => Do(on ? "disable" : "enable", p)));
+            m.Items.Add(UI.Item(on ? L.T("Turn off") : L.T("Turn on"), "iOff", L.T("Space"), true, () => Do(on ? "disable" : "enable", p)));
             m.Items.Add(new Separator());
-            m.Items.Add(UI.Item("Edit", "iEdit", "Enter", one, Edit));
-            m.Items.Add(UI.Item("Edit as XML", "iCode", "", one, () => EditXml(p[0])));
-            m.Items.Add(UI.Item("Duplicate", "iCopy", "", one, () => Duplicate(p[0])));
-            m.Items.Add(UI.Item("Export", "iExport", "", true, Export));
+            m.Items.Add(UI.Item(L.T("Edit"), "iEdit", L.T("Enter"), one, Edit));
+            m.Items.Add(UI.Item(L.T("Edit as XML"), "iCode", "", one, () => EditXml(p[0])));
+            m.Items.Add(UI.Item(L.T("Duplicate"), "iCopy", "", one, () => Duplicate(p[0])));
+            m.Items.Add(UI.Item(L.T("Export"), "iExport", "", true, Export));
             if (one)
             {
                 string cmd = p[0].Doc.Command, line = string.Join("\r\n", p[0].Actions.ToArray());
                 m.Items.Add(new Separator());
-                m.Items.Add(UI.Item("Copy command", "iTerminal", "", cmd != "", () => { try { Clipboard.SetText(line); Toast("Command copied"); } catch (Exception) { Toast("The clipboard is busy. Try again."); } }));
+                m.Items.Add(UI.Item(L.T("Copy command"), "iTerminal", "", cmd != "", () => { try { Clipboard.SetText(line); Toast(L.T("Command copied")); } catch (Exception) { Toast(L.T("The clipboard is busy. Try again.")); } }));
                 string file = Engine.Server != null ? "" : Environment.ExpandEnvironmentVariables(cmd.Trim('"', ' '));
-                m.Items.Add(UI.Item("Open file location", "iFolder", "", System.IO.Path.IsPathRooted(SafePath(file)) && File.Exists(file),
+                m.Items.Add(UI.Item(L.T("Open file location"), "iFolder", "", System.IO.Path.IsPathRooted(SafePath(file)) && File.Exists(file),
                     () => Process.Start("explorer.exe", "/select,\"" + file + "\"")));
             }
             m.Items.Add(new Separator());
-            m.Items.Add(UI.Item("Delete", "iTrash", "Del", true, Delete));
+            m.Items.Add(UI.Item(L.T("Delete"), "iTrash", L.T("Del"), true, Delete));
             return m;
         }
 
@@ -593,20 +626,20 @@ namespace Clockwork
             if (v == null || v.FolderPath == null) return;
             bool empty = !rows.Any(v.Test) && !views.Any(o => o.FolderPath != null && o.FolderPath.StartsWith(v.FolderPath + "\\"));
             var m = new ContextMenu();
-            m.Items.Add(UI.Item("New task in this folder", "iPlus", "", true, () => New(v.FolderPath)));
-            m.Items.Add(UI.Item("New folder inside", "iFolder", "", true, () => NewFolder(v.FolderPath)));
-            m.Items.Add(UI.Item("Delete empty folder", "iTrash", "", empty, () => Run(() => Engine.Change("rmdir", new[] { v.FolderPath }, null, null, null), "Folder deleted")));
+            m.Items.Add(UI.Item(L.T("New task in this folder"), "iPlus", "", true, () => New(v.FolderPath)));
+            m.Items.Add(UI.Item(L.T("New folder inside"), "iFolder", "", true, () => NewFolder(v.FolderPath)));
+            m.Items.Add(UI.Item(L.T("Delete empty folder"), "iTrash", "", empty, () => Run(() => Engine.Change("rmdir", new[] { v.FolderPath }, null, null, null), L.T("Folder deleted"))));
             Open(m, null);
         }
 
         async void NewFolder(string parent)
         {
-            string name = Dialogs.Prompt(this, parent == "" ? "New folder" : "New folder in " + parent.Trim('\\').Replace("\\", " › "), "Folder name", "Create", n => FolderProblem(parent, n));
+            string name = Dialogs.Prompt(this, parent == "" ? L.T("New folder") : L.T("New folder in {0}", parent.Trim('\\').Replace("\\", " › ")), L.T("Folder name"), L.T("Create"), n => FolderProblem(parent, n));
             if (name == null) return;
             string path = parent + "\\" + name;
             int hr = await Task.Run(() => Engine.Change("mkdir", new[] { path }, null, null, null));
-            if (hr == Engine.Cancelled) Toast("Canceled: this needs administrator permission.");
-            else if (hr != 0) Dialogs.Tell(this, "Couldn't create the folder", Engine.Explain(hr));
+            if (hr == Engine.Cancelled) Toast(L.T("Canceled: this needs administrator permission."));
+            else if (hr != 0) Dialogs.Tell(this, L.T("Couldn't create the folder"), Engine.Explain(hr));
             else { newView = "f:" + path; Reload(true); }
         }
 
@@ -614,9 +647,9 @@ namespace Clockwork
 
         public string FolderProblem(string parent, string name)
         {
-            if (name == "") return "Give the folder a name.";
-            if (name.IndexOfAny("\\/:*?\"<>|".ToCharArray()) >= 0) return "The name can't contain \\ / : * ? \" < > |";
-            if (views.Any(v => v.FolderPath != null && v.FolderPath.Equals(parent + "\\" + name, StringComparison.OrdinalIgnoreCase)) || (parent == "" && name.Equals("Microsoft", StringComparison.OrdinalIgnoreCase))) return "This folder already exists.";
+            if (name == "") return L.T("Give the folder a name.");
+            if (name.IndexOfAny("\\/:*?\"<>|".ToCharArray()) >= 0) return L.T("The name can't contain \\ / : * ? \" < > |");
+            if (views.Any(v => v.FolderPath != null && v.FolderPath.Equals(parent + "\\" + name, StringComparison.OrdinalIgnoreCase)) || (parent == "" && name.Equals("Microsoft", StringComparison.OrdinalIgnoreCase))) return L.T("This folder already exists.");
             return null;
         }
 
@@ -632,8 +665,8 @@ namespace Clockwork
         async void Run(Func<int> work, string done)
         {
             int hr = await Task.Run(work);
-            if (hr == Engine.Cancelled) Toast("Canceled: this needs administrator permission.");
-            else if (hr != 0) Dialogs.Tell(this, "That didn't work", Engine.Explain(hr));
+            if (hr == Engine.Cancelled) Toast(L.T("Canceled: this needs administrator permission."));
+            else if (hr != 0) Dialogs.Tell(this, L.T("That didn't work"), Engine.Explain(hr));
             else if (done != null) Toast(done);
             foreach (TaskRow r in rows) r.Notify();        // puts a switch back if nothing changed
             Reload(true);
@@ -644,9 +677,9 @@ namespace Clockwork
         {
             if (p.Length == 0 || demo) return;
             string[] paths = p.Select(r => r.Path).ToArray();
-            string what = p.Length == 1 ? p[0].Name : p.Length + " tasks";
-            string done = op == "run" ? "Started " + what : op == "stop" ? "Stopped " + what : op == "enable" ? "Turned on " + what
-                : op == "disable" ? "Turned off " + what : "Deleted " + what;
+            string what = p.Length == 1 ? p[0].Name : L.N(p.Length, "{0} task", "{0} tasks");
+            string done = op == "run" ? L.T("Started {0}", what) : op == "stop" ? L.T("Stopped {0}", what) : op == "enable" ? L.T("Turned on {0}", what)
+                : op == "disable" ? L.T("Turned off {0}", what) : L.T("Deleted {0}", what);
             Run(() => Engine.Change(op, paths, null, null, null), done);
         }
 
@@ -654,9 +687,9 @@ namespace Clockwork
         {
             TaskRow[] p = Picked();
             if (p.Length == 0) return;
-            string text = "This can't be undone. Export first if you might want it back.";
-            if (p.Any(r => r.IsWindows)) text = "This is part of Windows, and removing it can break updates or maintenance. Turning it off is safer. " + text;
-            if (Dialogs.Ask(this, p.Length == 1 ? "Delete \"" + p[0].Name + "\"?" : "Delete " + p.Length + " tasks?", text, "Delete", true)) Do("delete", p);
+            string text = L.T("This can't be undone. Export first if you might want it back.");
+            if (p.Any(r => r.IsWindows)) text = L.T("This is part of Windows, and removing it can break updates or maintenance. Turning it off is safer.") + " " + text;
+            if (Dialogs.Ask(this, p.Length == 1 ? L.T("Delete \"{0}\"?", p[0].Name) : L.N(p.Length, "Delete {0} task?", "Delete {0} tasks?"), text, L.T("Delete"), true)) Do("delete", p);
         }
 
         List<string> Folders()
@@ -672,7 +705,7 @@ namespace Clockwork
         {
             var w = new ConnectWindow { Owner = this };
             if (w.ShowDialog() != true) return;
-            F<TextBlock>("pcText").Text = Engine.Server ?? "This PC";
+            F<TextBlock>("pcText").Text = Engine.Server ?? L.T("This PC");
             F<Button>("bAdmin").Visibility = Engine.IsAdmin || Engine.Server != null ? Visibility.Collapsed : Visibility.Visible;
             rows.Clear(); running = ""; loaded = false; search.Clear(); SelectView("mine");
             ShowEmpty();
@@ -692,8 +725,8 @@ namespace Clockwork
         {
             var d = new TaskDoc(r.Info.Xml);
             d.RemoveUri();
-            string name = r.Name + " copy";
-            for (int n = 2; rows.Any(x => x.Info.Folder == r.Info.Folder && x.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); n++) name = r.Name + " copy " + n;
+            string name = L.T("{0} copy", r.Name);
+            for (int n = 2; rows.Any(x => x.Info.Folder == r.Info.Folder && x.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); n++) name = L.T("{0} copy", r.Name) + " " + n;
             Edit(new EditorWindow(d, r.Info.Folder, name, null, Folders(), TaskPaths()));
         }
 
@@ -706,7 +739,7 @@ namespace Clockwork
             string saved = e != null ? e.SavedPath : x.SavedPath;
             if (saved == null) return;
             select = saved;
-            Toast("Saved " + saved.Substring(saved.LastIndexOf('\\') + 1));
+            Toast(L.T("Saved {0}", saved.Substring(saved.LastIndexOf('\\') + 1)));
             Reload(true);
         }
 
@@ -720,13 +753,13 @@ namespace Clockwork
             {
                 if (p.Length == 1)
                 {
-                    var d = new SaveFileDialog { FileName = p[0].Name + ".xml", Filter = "Task (*.xml)|*.xml" };
+                    var d = new SaveFileDialog { FileName = p[0].Name + ".xml", Filter = L.T("Task") + " (*.xml)|*.xml" };
                     if (d.ShowDialog(this) != true) return;
                     Write(d.FileName, p[0]);
-                    Toast("Exported " + p[0].Name);
+                    Toast(L.T("Exported {0}", p[0].Name));
                     return;
                 }
-                var f = new SaveFileDialog { Title = "Choose a folder", FileName = "Tasks go in this folder", Filter = "Folder|*.none", OverwritePrompt = false };
+                var f = new SaveFileDialog { Title = L.T("Choose a folder"), FileName = L.T("Tasks go in this folder"), Filter = L.T("Folder") + "|*.none", OverwritePrompt = false };
                 if (f.ShowDialog(this) != true) return;
                 string dir = System.IO.Path.GetDirectoryName(f.FileName);
                 foreach (TaskRow r in p)
@@ -736,9 +769,9 @@ namespace Clockwork
                     for (int n = 2; File.Exists(to); n++) to = file + " (" + n + ").xml";
                     Write(to, r);
                 }
-                Toast("Exported " + p.Length + " tasks");
+                Toast(L.T("Exported {0}", L.N(p.Length, "{0} task", "{0} tasks")));
             }
-            catch (Exception e) { Dialogs.Tell(this, "Couldn't export", e.Message); }
+            catch (Exception e) { Dialogs.Tell(this, L.T("Couldn't export"), e.Message); }
         }
 
         static void Write(string file, TaskRow r)
@@ -748,7 +781,7 @@ namespace Clockwork
 
         void ImportDialog()
         {
-            var d = new OpenFileDialog { Filter = "Task (*.xml)|*.xml", Multiselect = true };
+            var d = new OpenFileDialog { Filter = L.T("Task") + " (*.xml)|*.xml", Multiselect = true };
             if (d.ShowDialog(this) == true) Import(d.FileNames);
         }
 
@@ -763,7 +796,7 @@ namespace Clockwork
                     d.RemoveUri();
                     Edit(new EditorWindow(d, (v == null ? null : v.FolderPath) ?? "\\", System.IO.Path.GetFileNameWithoutExtension(f), null, Folders(), TaskPaths()));
                 }
-                catch (Exception e) { Dialogs.Tell(this, "Couldn't import " + System.IO.Path.GetFileName(f), e.Message); }
+                catch (Exception e) { Dialogs.Tell(this, L.T("Couldn't import {0}", System.IO.Path.GetFileName(f)), e.Message); }
         }
     }
 }
