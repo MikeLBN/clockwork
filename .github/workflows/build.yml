@@ -9,6 +9,7 @@ concurrency: build
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Version (VERSION = major.minor, then the next unused number)
@@ -49,18 +50,20 @@ jobs:
           $msg = git log -1 --format=%B | Out-String
           gh release create $tag build\Clockwork.exe --title "Clockwork $tag" --notes $msg --target "${{ github.sha }}" --latest
       - name: An old version updates itself to this release
+        timeout-minutes: 4
         shell: pwsh
         run: |
           $v = "${{ steps.ver.outputs.version }}"
           (Get-Content src\App.cs -Raw).Replace("`"$v`"", '"1.0.0"') | Set-Content src\App.cs -Encoding utf8BOM
           cmd /c build.bat; if ($LASTEXITCODE) { exit 1 }
           $dir = New-Item -ItemType Directory "$env:RUNNER_TEMP\old version"
-          $exe = "$dir\Clockwork.exe"; Copy-Item build\Clockwork.exe $exe
-          foreach ($i in 1..6) {
+          $exe = "$dir\Clockwork.exe"
+          foreach ($i in 1..6) {      # a brand-new release can take a moment to show up as the latest
+            Copy-Item build\Clockwork.exe $exe -Force
             $p = Start-Process $exe --update -PassThru -Wait
             $now = (Get-Item $exe).VersionInfo.FileVersion
             Write-Host "exit $($p.ExitCode), was 1.0.0, now $now"
             if ($now -eq $v) { Write-Host 'SELF-UPDATE PASSED'; exit 0 }
-            Start-Sleep 20      # GitHub limits anonymous requests from shared build machines
+            Start-Sleep 10
           }
           Write-Host 'SELF-UPDATE FAIL'; exit 1
