@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clockwork: a modern manager for Windows Task Scheduler</title>
+<meta name="description" content="A light, native Windows app that makes Task Scheduler readable. One small file, nothing to install.">
+<meta property="og:title" content="Clockwork">
+<meta property="og:description" content="A light, native Windows app that makes Task Scheduler readable.">
+<meta property="og:image" content="https://mikelbn.github.io/clockwork/clockwork.png">
+<link rel="icon" href="icon.png">
+<style>
+@font-face { font-family: Barlow; font-weight: 400; src: url(fonts/barlow-latin-400-normal.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Barlow; font-weight: 600; src: url(fonts/barlow-latin-600-normal.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Barlow Semi"; font-weight: 500; src: url(fonts/barlow-semi-condensed-latin-500-normal.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Barlow Semi"; font-weight: 600; src: url(fonts/barlow-semi-condensed-latin-600-normal.woff2) format("woff2"); font-display: swap; }
+:root { --page: #e6edf2; --ink: #13222e; --soft: #4a5d6b; --rule: #b4c3ce; --board: #1b2a37; --on-board: #f0f5f8; --board-soft: #9db2c1; --board-rule: #34485a; --blue: #0a64ad; --on-blue: #fff; color-scheme: light dark; }
+@media (prefers-color-scheme: dark) { :root { --page: #131c24; --ink: #edf2f5; --soft: #a3b3bf; --rule: #33434f; --board: #0a62a8; --on-board: #fff; --board-soft: #cfe4f5; --board-rule: #4289c0; --blue: #62b0ec; --on-blue: #0b1a26; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 400 1.125rem/1.5 Barlow, "Segoe UI", sans-serif; }
+.wrap { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
+h1, h2 { font-family: "Barlow Semi", Barlow, sans-serif; font-weight: 600; letter-spacing: -.012em; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(2.7rem, 7.2vw, 5.4rem); line-height: .98; max-width: 14ch; }
+h2 { font-size: clamp(1.9rem, 3.6vw, 2.7rem); line-height: 1.08; }
+p { margin: 0; }
+a { color: var(--blue); text-underline-offset: .18em; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; border-radius: 3px; }
+
+.bar { display: flex; align-items: center; gap: 12px; padding: 22px 0; font-weight: 600; }
+.bar img { width: 32px; height: 32px; }
+.bar a { margin-left: auto; font-weight: 400; color: inherit; }
+
+.hero { display: grid; grid-template-columns: 1.35fr 1fr; gap: 32px 56px; align-items: end; padding: 44px 0 12px; }
+.hero p { color: var(--soft); max-width: 40ch; }
+.get { display: inline-block; margin: 22px 0 10px; padding: 13px 24px; border-radius: 6px; background: var(--blue); color: var(--on-blue); font-weight: 600; text-decoration: none; }
+.get:hover { filter: brightness(1.1); }
+.hero small { display: block; font-size: .95rem; color: var(--soft); }
+.shot { display: block; width: calc(100% + 72px); height: auto; margin: 0 -36px; }
+
+.board { background: var(--board); color: var(--on-board); padding: 64px 0 72px; margin-top: 8px; }
+.board > .wrap > p { color: var(--board-soft); margin: 12px 0 30px; max-width: 56ch; }
+.board table { width: 100%; border-collapse: collapse; font-family: "Barlow Semi", Barlow, sans-serif; font-weight: 500; font-size: clamp(1.1rem, 2.1vw, 1.5rem); font-variant-numeric: tabular-nums; }
+.board th { text-align: left; font: 400 1rem Barlow, sans-serif; color: var(--board-soft); padding: 0 0 10px; }
+.board td { border-top: 1px solid var(--board-rule); padding: 13px 24px 13px 0; vertical-align: baseline; }
+.board td:last-child { padding-right: 0; }
+.board td + td { color: var(--board-soft); }
+.board td + td b { color: var(--on-board); font-weight: 500; }
+
+.features { padding: 76px 0 40px; }
+.group { display: grid; grid-template-columns: 250px 1fr; gap: 14px 48px; border-top: 2px solid var(--ink); padding: 18px 0 44px; margin-top: 34px; }
+.group + .group { margin-top: 0; }
+.group h3 { font: 600 1.45rem/1.15 "Barlow Semi", Barlow, sans-serif; margin: 0; }
+.group dl { margin: 0; columns: 2; column-gap: 48px; }
+.group div { break-inside: avoid; padding-bottom: 18px; }
+dt { font-weight: 600; }
+dd { margin: 0; color: var(--soft); font-size: 1.05rem; line-height: 1.42; }
+
+.end { border-top: 2px solid var(--ink); padding: 34px 0 64px; display: flex; flex-wrap: wrap; gap: 14px 56px; align-items: center; justify-content: space-between; }
+.end p { max-width: 56ch; color: var(--soft); }
+.end .get { margin: 0; }
+
+@media (max-width: 860px) {
+  .hero, .group { grid-template-columns: 1fr; }
+  .hero { padding-top: 20px; }
+  .shot { width: calc(100% + 40px); margin: 0 -20px; }
+}
+@media (max-width: 620px) {
+  .group dl { columns: 1; }
+  .board thead { display: none; }
+  .board td { display: block; padding: 12px 0 0; }
+  .board td + td { border: 0; padding: 0 0 12px; font-size: 1.05rem; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="bar"><img src="icon.png" alt="">Clockwork<a href="https://github.com/MikeLBN/clockwork">Source on GitHub</a></header>
+  <main>
+  <section class="hero">
+    <h1>See what your PC does, and when</h1>
+    <div>
+      <p>Clockwork is a light, modern manager for Windows Task Scheduler. It shows your own tasks first, in plain words, and gives you every option Windows has.</p>
+      <a class="get" href="https://github.com/MikeLBN/clockwork/releases/latest/download/Clockwork.exe">Download Clockwork.exe</a>
+      <small>Windows 10 and 11. One file under 1 MB, nothing to install.</small>
+    </div>
+  </section>
+  <img class="shot" src="clockwork.png" width="1378" height="833" alt="Clockwork in dark mode, listing two failed tasks with their schedules and what went wrong">
+  </main>
+</div>
+
+<section class="board"><div class="wrap">
+  <h2>Type a schedule. Get the times.</h2>
+  <p>Write it the way you would say it, and see the next runs before you save. These are worked out for right now.</p>
+  <table>
+    <thead><tr><th scope="col">You type</th><th scope="col">It runs</th></tr></thead>
+    <tbody id="runs">
+      <tr><td>every 90 seconds</td><td>Every 1 minute 30 seconds</td></tr>
+      <tr><td>weekdays at 8:30</td><td>Monday to Friday at 8:30</td></tr>
+      <tr><td>every 15 minutes from 8:00 for 10 hours</td><td>Every day, 8:00 to 18:00</td></tr>
+      <tr><td>first Monday at 9</td><td>Once a month</td></tr>
+      <tr><td>last day of the month at 18:00</td><td>Once a month</td></tr>
+      <tr><td>when I unlock</td><td>Each time you unlock the PC</td></tr>
+    </tbody>
+  </table>
+</div></section>
+
+<div class="wrap">
+  <section class="features">
+    <h2>What it does</h2>
+    <div class="group"><h3>Read it at a glance</h3><dl>
+      <div><dt>Your tasks first</dt><dd>The 200 or so that belong to Windows wait in their own view.</dd></div>
+      <div><dt>Results in words</dt><dd>“File not found”, not 0x80070002. Failed tasks have their own list.</dd></div>
+      <div><dt>History for each task</dt><dd>When it ran, for how long, and how it ended.</dd></div>
+      <div><dt>Search and folders</dt><dd>Find a task by name, program or folder. Make folders to keep them tidy.</dd></div>
+    </dl></div>
+    <div class="group"><h3>Decide when it runs</h3><dl>
+      <div><dt>Any interval from a minute up</dt><dd>90 seconds, 1h 30m, 31 days. Start times go down to the second.</dd></div>
+      <div><dt>After another task</dt><dd>When it succeeds, when it fails, or either way.</dd></div>
+      <div><dt>When something happens</dt><dd>You sign in, lock or unlock. The PC wakes, sits idle or joins a network. A program crashes.</dd></div>
+      <div><dt>Any Windows event</dt><dd>Choose it by log and event ID, or paste your own query.</dd></div>
+      <div><dt>Limits</dt><dd>A random delay, an expiry date, a time limit, retries.</dd></div>
+      <div><dt>Conditions</dt><dd>Only while plugged in, idle, or on the network you choose.</dd></div>
+    </dl></div>
+    <div class="group"><h3>Decide how it runs</h3><dl>
+      <div><dt>Several steps</dt><dd>One task can run a list of programs in order.</dd></div>
+      <div><dt>No console window</dt><dd>Scripts work without anything flashing on screen.</dd></div>
+      <div><dt>Priority</dt><dd>Windows runs tasks below normal priority. Here you can raise it.</dd></div>
+      <div><dt>Any account</dt><dd>You, another user, a group or the system, signed in or not.</dd></div>
+    </dl></div>
+    <div class="group"><h3>Manage a lot of them</h3><dl>
+      <div><dt>Many at once</dt><dd>Run, turn on or off, export or delete everything you selected.</dd></div>
+      <div><dt>Other PCs</dt><dd>Connect to a computer on your network and manage its tasks.</dd></div>
+      <div><dt>Import, export, duplicate</dt><dd>Uses the same XML files as Windows. You can edit the XML too.</dd></div>
+      <div><dt>Permission when needed</dt><dd>Starts without administrator rights and asks only for changes that need them.</dd></div>
+    </dl></div>
+    <div class="group"><h3>Stay out of the way</h3><dl>
+      <div><dt>Native</dt><dd>Built on what Windows already includes. Follows your light or dark mode and accent color.</dd></div>
+      <div><dt>Nothing in the background</dt><dd>Windows runs your tasks. You can close Clockwork.</dd></div>
+      <div><dt>Updates itself</dt><dd>Offers the new version when there is one. You decide when to install it.</dd></div>
+      <div><dt>Ready for your language</dt><dd>English for now. <a href="https://github.com/MikeLBN/clockwork/blob/main/TRANSLATING.md">Add yours</a> by filling in one file.</dd></div>
+    </dl></div>
+  </section>
+  <footer class="end">
+    <p>The app isn't signed, so Windows may warn you the first time you open it. <a href="https://github.com/MikeLBN/clockwork">The source</a> and every <a href="https://github.com/MikeLBN/clockwork/releases">earlier version</a> are on GitHub.</p>
+    <a class="get" href="https://github.com/MikeLBN/clockwork/releases/latest/download/Clockwork.exe">Download Clockwork.exe</a>
+  </footer>
+</div>
+<script>
+// The next three runs of each example, from the visitor's clock
+(function () {
+  var now = new Date(), day = 864e5;
+  function at(d, h, m) { return new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m || 0); }
+  function plus(n) { return new Date(now.getFullYear(), now.getMonth(), now.getDate() + n); }
+  function days(ok, h, m) { var r = []; for (var i = 0; r.length < 3 && i < 200; i++) { var d = plus(i); if (ok(d) && at(d, h, m) > now) r.push(at(d, h, m)); } return r; }
+  function step(start, ms, ok) { var r = [], t = +start + Math.ceil((now - start + 1) / ms) * ms; for (; r.length < 3; t += ms) if (!ok || ok(new Date(t))) r.push(new Date(t)); return r; }
+  var last = function (d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getDate() === 1; };
+  var runs = [
+    step(plus(0), 9e4),
+    days(function (d) { return d.getDay() % 6 !== 0; }, 8, 30),
+    step(plus(0), 9e5, function (t) { return t.getHours() >= 8 && t.getHours() < 18; }),
+    days(function (d) { return d.getDay() === 1 && d.getDate() <= 7; }, 9),
+    days(last, 18)];
+  function time(d) { return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: d.getSeconds() ? "2-digit" : undefined, hourCycle: "h23" }).replace(/^0(?=\d:)/, ""); }
+  function date(d) { var n = Math.round((at(d, 0) - at(now, 0)) / day); return n === 0 ? "today" : n === 1 ? "tomorrow" : d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }); }
+  document.querySelectorAll("#runs tr").forEach(function (tr, i) {
+    if (!runs[i]) return;
+    var cell = tr.cells[1], shown = "", same = "";
+    cell.textContent = "";
+    runs[i].forEach(function (d, k) {
+      var on = date(d), b = document.createElement("b");
+      if (k) cell.append(", ");
+      if (on !== same) { cell.append(on + " "); same = on; }
+      b.textContent = time(d); cell.append(b);
+    });
+  });
+})();
+</script>
+</body>
+</html>

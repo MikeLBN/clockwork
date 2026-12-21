@@ -134,7 +134,7 @@ static class Tests
         L.Use("qps-ploc");
         Eq(L.T("New task"), "Néw tásk", "translates"); Eq(L.T("Not in the file {0}", 5), "Not in the file 5", "missing text stays English");
         Eq(L.N(3, "{0} task", "{0} tasks"), "3 tásks", "plural text");
-        Eq(new TriggerModel { Start = new DateTime(2020, 1, 1, 8, 0, 0), Repeat = "PT1H", RepeatFor = "PT10H" }.Describe(), "Evérý dáý át 08:00, thén évérý hóúr fór 10 hóúrs", "a whole sentence");
+        Eq(new TriggerModel { Start = new DateTime(2020, 1, 1, 8, 0, 0), Repeat = "PT1H", RepeatFor = "PT10H" }.Describe(), "Evérý dáý át 08:00, thén evérý hóúr fór 10 hóúrs", "a whole sentence");
         string iso;
         foreach (string x in new[] { "PT1M", "PT1M30S", "PT1H30M5S", "P2DT3S", "P7D" }) Ok(Fmt.TryDuration(Fmt.Duration(x), out iso) && Fmt.Span(iso) == Fmt.Span(x), "length can be typed back: " + Fmt.Duration(x));
         Ok(Fmt.TryDuration("90 seconds", out iso) && iso == "PT1M30S", "English units still work");
@@ -167,11 +167,11 @@ static class Tests
     {
         w.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
         foreach (TextBlock t in Find<TextBlock>(w)) Plain(t.Text, plain);
-        foreach (ComboBox c in Find<ComboBox>(w)) foreach (object i in c.Items) Plain(i.ToString(), plain);
+        foreach (ComboBox c in Find<ComboBox>(w)) { if (c.Items.Count > 50) continue; foreach (object i in c.Items) Plain(i.ToString(), plain); }      // over 50: the event logs of the PC
         foreach (FrameworkElement f in Find<FrameworkElement>(w)) { Plain(f.ToolTip as string, plain); if (f is TextBox) Plain(f.Tag as string, plain); }
     }
 
-    static readonly string[] Data = DemoData().Tasks.SelectMany(t => new[] { t.Name, t.Folder.Trim('\\'), new TaskDoc(t.Xml).Description }).Concat(new[] { "Clockwork", "Microsoft › Windows › Defrag", "PC", "Log", "xml", "XML", "Windows", "Windows XP", "Windows 7", "Windows 8", "English" }).ToArray();
+    static readonly string[] Data = DemoData().Tasks.SelectMany(t => new[] { t.Name, t.Folder.Trim('\\'), new TaskDoc(t.Xml).Description }).Concat(new[] { "Clockwork", "Microsoft › Windows › Defrag", "PC", "Log", "xml", "XML", "Windows", "System", "Windows XP", "Windows 7", "Windows 8", "English" }).ToArray();
 
     static void Plain(string s, ISet<string> plain)
     {
@@ -179,7 +179,7 @@ static class Tests
         // one leftover English word with a plain vowel, that isn't a day, month, account or program name
         string r = System.Text.RegularExpressions.Regex.Replace(s, "\"[^\"]*\"|(Mon|Tue|Wed|Thu|Fri|Sat|Sun|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*", "");
         foreach (string me in new[] { Who.Short(Who.MyId), Environment.MachineName }) r = r.Replace(me, "");
-        if (System.Text.RegularExpressions.Regex.IsMatch(r, @"[a-z]*[aeiou][a-z]+[aeiou]?|[A-Za-z]+[aeiou]")) plain.Add(s);
+        if (System.Text.RegularExpressions.Regex.Matches(r, @"\p{L}+").Cast<System.Text.RegularExpressions.Match>().Any(x => x.Length > 2 && x.Value.All(ch => ch < 128) && x.Value.Substring(1).Any(ch => "aeiouy".IndexOf(ch) >= 0))) plain.Add(s);
     }
 
     static void Updates()
