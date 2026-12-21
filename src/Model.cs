@@ -330,11 +330,11 @@ namespace Clockwork
         public List<TriggerModel> ReadTriggers()
         {
             XElement t = Part("Triggers");
-            return t == null ? new List<TriggerModel>() : TriggerModel.ReadAll(t.Elements());
+            return t == null ? new List<TriggerModel>() : t.Elements().Select(e => TriggerModel.Read(e)).ToList();
         }
         public void WriteTriggers(IEnumerable<TriggerModel> list)
         {
-            var all = list.SelectMany(t => t.ToXml()).ToArray();
+            var all = list.Select(t => t.ToXml()).ToArray();
             X.Child(Root, "Triggers").ReplaceNodes(all);
         }
         public string Schedule

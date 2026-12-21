@@ -3,7 +3,7 @@
 A light, modern manager for Windows Task Scheduler. One small `.exe`, built on WPF and the .NET Framework that already ship with Windows 10 and 11. Nothing to install.
 
 - **Your tasks first.** Windows' own tasks sit in a separate view.
-- **Any interval, down to 2 seconds.** Task Scheduler stops at one minute; Clockwork gets below it with native triggers that take turns, so Windows runs them on its own.
+- **Any interval** from a minute to 31 days, exact to the second: 90 seconds, 1h 30m.
 - **Type a schedule:** `every 90 seconds`, `weekdays at 8:30`, `first Monday at 9`, `every 15 minutes from 8:00 for 10 hours`, `when I unlock`.
 - **See the next runs** while you edit.
 - **After another task:** when it succeeds, fails or finishes. Plus lock and unlock, idle, waking from sleep, a network connecting, a crash, or any event by ID or query.
@@ -20,7 +20,6 @@ Anything the editor doesn't cover is kept as it is and can be changed with *Edit
 
 ### Good to know
 
-- Windows allows 48 triggers per task. Repeating every N seconds uses 60 / N of them, so every 2 seconds takes 30. In Windows' own Task Scheduler you will see them one by one.
 - *No console window* starts the program through `conhost.exe --headless`, which Microsoft doesn't document. Windows then records every run as succeeded.
 
 | Key | |

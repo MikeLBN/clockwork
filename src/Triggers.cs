@@ -1,8 +1,4 @@
 // Clockwork - triggers: reading, writing, describing, checking, and working out when they fire next.
-//
-// Task Scheduler itself can't repeat faster than once a minute. Clockwork writes such a schedule as a few
-// ordinary triggers that take turns: "every 15 seconds" = 4 triggers, each repeating every minute, 15 seconds apart.
-// Windows runs them on its own; Clockwork shows them as the one trigger they are.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -18,7 +14,6 @@ namespace Clockwork
     public class TriggerModel
     {
         public const int MaxPerTask = 48;               // Windows' limit
-        const string GroupPrefix = "clockwork-";
         static readonly string[] MonthTags = CultureInfo.InvariantCulture.DateTimeFormat.MonthNames.Take(12).ToArray();
 
         public TriggerKind Kind = TriggerKind.Daily;
@@ -42,7 +37,7 @@ namespace Clockwork
         public string Log = "System", Source = "", EventIds = "", Query = "";      // Query set: a custom one
         public string AfterPath = "", AfterResult = "ok";       // ok, bad, any
 
-        List<XElement> source;
+        XElement source;
         string loaded;
 
         public TriggerModel() { Days.Add(Start.DayOfWeek); MonthDays.Add(1); Weeks.Add(1); }
@@ -53,48 +48,6 @@ namespace Clockwork
 
         // ---- reading
 
-        public static List<TriggerModel> ReadAll(IEnumerable<XElement> all)
-        {
-            var list = new List<TriggerModel>();
-            var e = all.ToList();
-            for (int i = 0; i < e.Count; )
-            {
-                string g = Group(e[i]);
-                int n = 1;
-                while (g != null && i + n < e.Count && Group(e[i + n]) == g) n++;
-                TriggerModel t = n > 1 ? Join(e.GetRange(i, n)) : null;
-                if (t != null) { list.Add(t); i += n; } else list.Add(Read(e[i++]));
-            }
-            return list;
-        }
-
-        static string Group(XElement e)
-        {
-            string id = (string)e.Attribute("id");
-            int at = id == null || !id.StartsWith(GroupPrefix) ? -1 : id.LastIndexOf('-');
-            return at <= GroupPrefix.Length ? null : id.Substring(0, at);
-        }
-
-        /// <summary>Several triggers taking turns, as one. Null when somebody changed one of them.</summary>
-        static TriggerModel Join(List<XElement> e)
-        {
-            List<TriggerModel> m = e.Select(x => Read(x)).ToList();
-            TimeSpan? every = Fmt.Span(m[0].Repeat);
-            if (every == null || every.Value.TotalSeconds % e.Count != 0) return null;
-            TimeSpan step = TimeSpan.FromSeconds(every.Value.TotalSeconds / e.Count);
-            for (int i = 1; i < m.Count; i++)
-            {
-                TimeSpan off = TimeSpan.FromTicks(step.Ticks * i);
-                if (m[i].Kind != m[0].Kind || m[i].Repeat != m[0].Repeat || m[i].RepeatFor != m[0].RepeatFor || m[i].Enabled != m[0].Enabled) return null;
-                if (m[0].Timed ? m[i].Start - m[0].Start != off : (Fmt.Span(m[i].Delay) ?? TimeSpan.Zero) - (Fmt.Span(m[0].Delay) ?? TimeSpan.Zero) != off) return null;
-            }
-            TriggerModel t = m[0];
-            t.source = e;
-            t.Repeat = Fmt.Iso(step);
-            t.loaded = t.Signature();
-            return t;
-        }
-
         static DateTime? Moment(string s)
         {
             DateTime d;
@@ -103,7 +56,7 @@ namespace Clockwork
 
         public static TriggerModel Read(XElement e)
         {
-            var t = new TriggerModel { source = new List<XElement> { e }, Kind = TriggerKind.Other };
+            var t = new TriggerModel { source = e, Kind = TriggerKind.Other };
             t.Enabled = X.Bool(e, "Enabled", true);
             string sb = X.Get(e, "StartBoundary") ?? "";
             DateTime? start = Moment(sb);
@@ -228,59 +181,26 @@ namespace Clockwork
         }
         static string Join(IEnumerable<int> n) { return string.Join(",", n.Select(x => x.ToString()).ToArray()); }
 
-        /// <summary>How many native triggers this takes; more than one only below a minute.</summary>
-        public int Parts
+        public XElement ToXml()
         {
-            get
-            {
-                TimeSpan? r = Fmt.Span(Repeat);
-                return r == null || r.Value.TotalSeconds < 1 || r.Value.TotalSeconds >= 60 ? 1 : (int)Math.Ceiling(60 / r.Value.TotalSeconds);
-            }
-        }
-
-        public List<XElement> ToXml()
-        {
-            if (source != null && Signature() == loaded) return source.Select(e => new XElement(e)).ToList();
-            int n = Parts;
-            var l = new List<XElement>();
-            string group = source != null && source.Count > 1 ? Group(source[0]) : GroupPrefix + Guid.NewGuid().ToString("N").Substring(0, 8);
-            TimeSpan step = Fmt.Span(Repeat) ?? TimeSpan.Zero;
-            for (int i = 0; i < n; i++)
-            {
-                XElement e = One(TimeSpan.FromTicks(step.Ticks * i), n == 1 ? Repeat : Fmt.Iso(TimeSpan.FromTicks(step.Ticks * n)));
-                if (n > 1) e.SetAttributeValue("id", group + "-" + i);
-                else if (Group(e) != null) e.SetAttributeValue("id", null);
-                l.Add(e);
-            }
-            return l;
-        }
-
-        string Stamp(DateTime? d)
-        {
-            if (d == null) return null;
-            return Utc ? DateTime.SpecifyKind(d.Value, DateTimeKind.Local).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)
-                : d.Value.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
-        }
-
-        XElement One(TimeSpan offset, string repeat)
-        {
-            if (Kind == TriggerKind.Other) { var o = new XElement(source[0]); X.Set(o, "Enabled", Enabled); return o; }
+            if (source != null && Signature() == loaded) return new XElement(source);
+            if (Kind == TriggerKind.Other) { var o = new XElement(source); X.Set(o, "Enabled", Enabled); return o; }
             string tag = Kind == TriggerKind.Once ? "TimeTrigger" : Kind == TriggerKind.Logon ? "LogonTrigger" : Kind == TriggerKind.Startup ? "BootTrigger"
                 : Kind == TriggerKind.Session ? "SessionStateChangeTrigger" : Kind == TriggerKind.Idle ? "IdleTrigger" : Kind == TriggerKind.Created ? "RegistrationTrigger"
                 : Kind == TriggerKind.Event || Kind == TriggerKind.AfterTask ? "EventTrigger" : "CalendarTrigger";
             // start from what was there, so parts Clockwork doesn't know survive
-            XElement e = source != null && source[0].Name.LocalName == tag ? new XElement(source[0]) : new XElement(X.Ns + tag);
+            XElement e = source != null && source.Name.LocalName == tag ? new XElement(source) : new XElement(X.Ns + tag);
             X.Set(e, "Enabled", Enabled);
-            X.Set(e, "StartBoundary", Stamp(Timed ? Start + offset : From));
+            X.Set(e, "StartBoundary", Stamp(Timed ? Start : From));
             X.Set(e, "EndBoundary", Stamp(Until));
             X.Set(e, "ExecutionTimeLimit", Limit);
-            if (repeat == "") X.Set(e, "Repetition", null);
+            if (Repeat == "") X.Set(e, "Repetition", null);
             else
             {
                 XElement r = X.Child(e, "Repetition");
-                X.Set(r, "Interval", repeat); X.Set(r, "Duration", RepeatFor); X.Set(r, "StopAtDurationEnd", StopAtEnd);
+                X.Set(r, "Interval", Repeat); X.Set(r, "Duration", RepeatFor); X.Set(r, "StopAtDurationEnd", StopAtEnd);
             }
-            if (HasDelay) X.Set(e, "Delay", offset > TimeSpan.Zero ? Fmt.Iso((Fmt.Span(Delay) ?? TimeSpan.Zero) + offset) : Delay);
+            if (HasDelay) X.Set(e, "Delay", Delay);
             if (Kind != TriggerKind.Idle) X.Set(e, "RandomDelay", Timed ? RandomDelay : null);
             if (HasUser) X.Set(e, "UserId", User);
             if (Kind == TriggerKind.Session) X.Set(e, "StateChange", State);
@@ -296,6 +216,13 @@ namespace Clockwork
             if (Kind == TriggerKind.MonthlyDow)
                 X.Child(e, "ScheduleByMonthDayOfWeek").Add(new XElement(X.Ns + "Weeks", Weeks.Select(w => new XElement(X.Ns + "Week", w == 5 ? "Last" : w.ToString()))), days, months);
             return e;
+        }
+
+        string Stamp(DateTime? d)
+        {
+            if (d == null) return null;
+            return Utc ? DateTime.SpecifyKind(d.Value, DateTimeKind.Local).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)
+                : d.Value.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
         }
 
         // ---- checking
@@ -319,13 +246,9 @@ namespace Clockwork
             TimeSpan? every = Fmt.Span(Repeat), span = Fmt.Span(RepeatFor);
             if (every != null)
             {
-                if (every.Value.TotalSeconds < 2) return "The fastest repeat is every 2 seconds.";
+                if (every.Value.TotalMinutes < 1) return "The fastest repeat is every minute.";
                 if (every.Value.TotalDays > 31) return "The slowest repeat is every 31 days.";
-                if (every.Value.TotalMinutes < 1 && every.Value.TotalSeconds % 1 != 0) return "Use whole seconds.";
-                if (span != null && Parts > 1 && span.Value.TotalMinutes < 2) return "Repeating in seconds has to go on for at least 2 minutes.";
                 if (span != null && every.Value > span.Value) return "The repeat interval is longer than the time it repeats for.";
-                // the later triggers of a group would land on a day that isn't picked
-                if (Parts > 1 && Kind >= TriggerKind.Weekly && Timed && (Start + TimeSpan.FromMinutes(1)).Date != Start.Date) return "To repeat in seconds, start a minute before midnight at the latest.";
             }
             if (Until != null && Until.Value <= (Timed ? Start : From ?? DateTime.MinValue)) return "It expires before it starts.";
             return null;
@@ -365,7 +288,7 @@ namespace Clockwork
                     EventPreset p = EventPreset.All.FirstOrDefault(x => x.Matches(this));
                     s = p != null ? "When " + p.Phrase : Query != "" ? "On a custom Windows event" : "On event " + (EventIds == "" ? "" : EventIds + " ") + "from " + (Source != "" ? Source : Log);
                     break;
-                default: s = source != null && source[0].Name.LocalName == "WnfStateChangeTrigger" ? "When Windows signals a change" : "Custom trigger"; break;
+                default: s = source != null && source.Name.LocalName == "WnfStateChangeTrigger" ? "When Windows signals a change" : "Custom trigger"; break;
             }
             if (Repeat != "")
             {

@@ -531,12 +531,12 @@ namespace Clockwork
                 span.MinWidth = 150;
                 TextBlock x = UI.Text("for"); x.Margin = new Thickness(8, 0, 8, 0);
                 Action show = () => { x.Visibility = span.Visibility = t.Repeat == "" ? Visibility.Collapsed : Visibility.Visible; };
-                ComboBox rep = Length(t.Repeat, mine, v => { if (v != null) t.Repeat = v; show(); changed(); }, "Don't repeat", "PT5S", "PT10S", "PT15S", "PT30S", "PT1M", "PT5M", "PT15M", "PT30M", "PT1H", "PT12H");
+                ComboBox rep = Length(t.Repeat, mine, v => { if (v != null) t.Repeat = v; show(); changed(); }, "Don't repeat", "PT1M", "PT5M", "PT15M", "PT30M", "PT1H", "PT12H");
                 rep.MinWidth = 150;
                 show();
                 var both = new StackPanel { Orientation = Orientation.Horizontal };
                 both.Children.Add(rep); both.Children.Add(x); both.Children.Add(span);
-                p.Children.Add(Row("Repeat every", "Type any interval from 2 seconds to 31 days, like 45s or 1h 30m.", both));
+                p.Children.Add(Row("Repeat every", "Type any interval from 1 minute to 31 days, like 90s or 1h 30m.", both));
             }
 
             // ---- more
@@ -703,8 +703,7 @@ namespace Clockwork
             if (actions.Any(a => a.IsProgram && a.Command.Trim() == "")) return "Choose a program to run.";
             string t = badTrigger.Values.FirstOrDefault() ?? triggers.Select(x => x.Problem()).FirstOrDefault(x => x != null) ?? bad.Values.FirstOrDefault();
             if (t != null) return t;
-            int parts = triggers.Sum(x => x.Parts);
-            if (parts > TriggerModel.MaxPerTask) return "These triggers need " + parts + " of the " + TriggerModel.MaxPerTask + " Windows allows per task. Repeat a little less often, or split it into two tasks.";
+            if (triggers.Count > TriggerModel.MaxPerTask) return "Windows allows at most " + TriggerModel.MaxPerTask + " triggers per task.";
             if (doc.DeleteAfter != "" && !triggers.Any(x => x.Until != null)) return "To delete the task after it expires, give a trigger an expiry date (under More options).";
             TimeSpan? every = Fmt.Span(doc.MaintainEvery), by = Fmt.Span(doc.MaintainBy);
             if (every != null && every.Value.TotalDays < 1) return "Automatic maintenance runs at most once a day.";
