@@ -169,7 +169,7 @@ namespace Clockwork
             Heads();
             if (demo) { Merge(demoData); return; }
             F<Button>("bAdmin").Visibility = Engine.IsAdmin ? Visibility.Collapsed : Visibility.Visible;
-            Loaded += (s, e) => Reload(true);
+            Loaded += (s, e) => { Reload(true); if (Program.Version != "0.0.0") CheckUpdate(false); };
             Activated += (s, e) => { if (loaded) Reload(true); timer.Start(); };
             Deactivated += (s, e) => timer.Stop();         // nothing runs while you're elsewhere
             timer.Tick += (s, e) => Poll();
@@ -198,6 +198,8 @@ namespace Clockwork
             F<Button>("bRefresh").Click += (s, e) => Reload(true);
             F<Button>("bNew").Click += (s, e) => New();
             F<Button>("bImport").Click += (s, e) => ImportDialog();
+            F<TextBlock>("updateText").Text = "v" + Program.Version;
+            F<Button>("bUpdate").Click += (s, e) => { if (update == null) CheckUpdate(true); else InstallUpdate(); };
             F<Button>("bPc").Click += (s, e) => PickPc();
             F<Button>("bAdmin").Click += (s, e) => { if (Program.RestartAsAdmin(shown == null ? null : shown.Path)) Close(); };
             F<Button>("bRun").Click += (s, e) => { if (shown != null) Do(shown.IsRunning ? "stop" : "run", Picked()); };
@@ -490,6 +492,59 @@ namespace Clockwork
             F<Button>("bHistory").Visibility = h.On || h.Error != null ? Visibility.Collapsed : Visibility.Visible;
         }
 
+        // ---- updates
+
+        Release update;
+        bool updating;
+
+        async void CheckUpdate(bool asked)
+        {
+            if (updating) return;
+            updating = true;
+            if (asked) Toast("Checking for updates…");
+            try
+            {
+                Release r = await Task.Run(() => Updater.Latest());
+                if (r.Version > Updater.Current) { ShowUpdate(r); if (asked) InstallUpdate(); }
+                else if (asked) Toast("You have the newest version.");
+            }
+            catch (Exception e) { if (asked) Toast("Couldn't check for updates: " + e.Message); }   // offline at start: say nothing
+            finally { updating = false; }
+        }
+
+        public void ShowUpdate(Release r)
+        {
+            update = r;
+            Button b = F<Button>("bUpdate");
+            b.Style = UI.Res<Style>("Primary");
+            b.ToolTip = "You have v" + Program.Version;
+            F<TextBlock>("updateText").Text = "Update to v" + r.Version;
+        }
+
+        async void InstallUpdate()
+        {
+            Release r = update;
+            string notes = r.Notes.Length > 600 ? r.Notes.Substring(0, 600).TrimEnd() + "…" : r.Notes;
+            if (!Dialogs.Ask(this, "Update to v" + r.Version + "?", (notes == "" ? "" : notes + "\n\n") + "Clockwork closes and opens again. Your tasks aren't affected.", "Update", false)) return;
+            Button b = F<Button>("bUpdate");
+            b.IsEnabled = false;
+            F<TextBlock>("updateText").Text = "Updating…";
+            try
+            {
+                if (await Task.Run(() => Updater.InstallHere(r)))
+                {
+                    string sel = shown == null || Engine.Server != null ? "" : " --select \"" + shown.Path + "\"";
+                    Process.Start(new ProcessStartInfo(Updater.ExePath, "--updated" + sel) { UseShellExecute = false }).Dispose();
+                    Application.Current.Shutdown();
+                    return;
+                }
+                Toast("Canceled: this folder needs administrator permission.");
+            }
+            catch (Exception e) { Dialogs.Tell(this, "The update didn't work", e.Message + " You still have v" + Program.Version + "."); }
+            b.IsEnabled = true;
+            ShowUpdate(r);
+        }
+
         // ---- menus
 
         void Open(ContextMenu m, UIElement at)
@@ -544,7 +599,7 @@ namespace Clockwork
 
         // ---- actions
 
-        void Toast(string s)
+        public void Toast(string s)
         {
             F<TextBlock>("toastText").Text = s;
             toast.Visibility = Visibility.Visible;

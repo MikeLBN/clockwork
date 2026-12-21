@@ -48,3 +48,19 @@ jobs:
           $tag = "v${{ steps.ver.outputs.version }}"
           $msg = git log -1 --format=%B | Out-String
           gh release create $tag build\Clockwork.exe --title "Clockwork $tag" --notes $msg --target "${{ github.sha }}" --latest
+      - name: An old version updates itself to this release
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          (Get-Content src\App.cs -Raw).Replace("`"$v`"", '"1.0.0"') | Set-Content src\App.cs -Encoding utf8BOM
+          cmd /c build.bat; if ($LASTEXITCODE) { exit 1 }
+          $dir = New-Item -ItemType Directory "$env:RUNNER_TEMP\old version"
+          $exe = "$dir\Clockwork.exe"; Copy-Item build\Clockwork.exe $exe
+          foreach ($i in 1..6) {
+            $p = Start-Process $exe --update -PassThru -Wait
+            $now = (Get-Item $exe).VersionInfo.FileVersion
+            Write-Host "exit $($p.ExitCode), was 1.0.0, now $now"
+            if ($now -eq $v) { Write-Host 'SELF-UPDATE PASSED'; exit 0 }
+            Start-Sleep 20      # GitHub limits anonymous requests from shared build machines
+          }
+          Write-Host 'SELF-UPDATE FAIL'; exit 1

@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -36,11 +37,15 @@ namespace Clockwork
         public static int Main(string[] args)
         {
             if (args.Length == 3 && args[0] == "--do") return Engine.Elevated(args[1], args[2]);
+            if (args.Length == 1 && args[0] == "--update") return Updater.Silent();
+            Updater.CleanUp();
             var app = new Application();
             app.DispatcherUnhandledException += (s, e) => { e.Handled = true; Dialogs.Tell(null, "Something went wrong", e.Exception.Message); };
             Theme.Start(app);
-            string select = args.Length == 2 && args[0] == "--select" ? args[1] : null;
-            return app.Run(new MainWindow(null, select));
+            int at = Array.IndexOf(args, "--select");
+            var w = new MainWindow(null, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
+            if (args.Contains("--updated")) w.Loaded += (s, e) => w.Toast("Updated to v" + Version);
+            return app.Run(w);
         }
 
         public static bool RestartAsAdmin(string select)

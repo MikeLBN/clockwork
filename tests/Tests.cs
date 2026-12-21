@@ -26,7 +26,7 @@ static class Tests
         Fmt.Use24h = true;
         Directory.CreateDirectory(@"build\shots");
         if (args.Length > 0) { Screen(); return 0; }
-        try { Words(); Real(); } catch (Exception e) { Console.WriteLine(e); failed++; }
+        try { Words(); Updates(); Real(); } catch (Exception e) { Console.WriteLine(e); failed++; }
         finally { Clean(); }
         try { Pictures(); } catch (Exception e) { Console.WriteLine(e); failed++; }
         Console.WriteLine(failed == 0 ? "ALL PASSED" : failed + " FAILED");
@@ -94,6 +94,32 @@ static class Tests
         string big = "\\Zażółć 'x'\n\\b\0<Task/>";
         Eq(Engine.Unpack(Engine.Pack(big)), big, "elevation arguments survive");
         Eq(Engine.Elevated("enable", Engine.Pack("\\NoSuchTask\0")), unchecked((int)0x80070002), "elevated copy reports errors");
+    }
+
+    static void Updates()
+    {
+        Console.WriteLine("Updates");
+        string sha = new string('a', 64), dl = "https://github.com/MikeLBN/clockwork/releases/download/v1.2.10/Clockwork.exe";
+        Func<string, string, string, string> json = (tag, url, dig) => "{\"tag_name\":\"" + tag + "\",\"body\":\"New \\\"things\\\"\\nżółć\",\"assets\":[{\"name\":\"x.zip\"},{\"name\":\"Clockwork.exe\",\"digest\":\"sha256:" + dig + "\",\"browser_download_url\":\"" + url + "\"}]}";
+        Release r = Updater.Parse(json("v1.2.10", dl, sha));
+        Ok(r.Version > new Version("1.2.9") && r.Url == dl && r.Sha256 == sha && r.Notes == "New \"things\"\nżółć", "reads a release; 1.2.10 is newer than 1.2.9");
+        foreach (string bad in new[] { json("v1.2.10", "https://example.com/Clockwork.exe", sha), json("v1.2.10", dl, "123"), json("build-7", dl, sha), "{\"tag_name\":\"v1.2.3\",\"assets\":[]}" })
+            try { Updater.Parse(bad); Ok(false, "bad release refused"); } catch (InvalidDataException) { Ok(true, "bad release refused"); }
+
+        string dir = Path.Combine(Path.GetTempPath(), "cw żółć " + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+        string exe = Path.Combine(dir, "My Clockwork.exe"), next = Path.Combine(dir, "next.bin");
+        File.Copy(@"C:\Windows\System32\ping.exe", exe); File.WriteAllText(next, "new version");
+        r.Url = new Uri(next).AbsoluteUri;
+        using (Process p = Process.Start(new ProcessStartInfo(exe, "-n 30 127.0.0.1") { UseShellExecute = false, RedirectStandardOutput = true }))
+        {
+            byte[] before = File.ReadAllBytes(exe);
+            try { Updater.Install(r, exe); Ok(false, "damaged download refused"); } catch (InvalidDataException) { Ok(File.ReadAllBytes(exe).SequenceEqual(before) && Directory.GetFiles(dir).Length == 2, "damaged download refused, old version untouched"); }
+            using (var h = System.Security.Cryptography.SHA256.Create()) r.Sha256 = BitConverter.ToString(h.ComputeHash(File.ReadAllBytes(next))).Replace("-", "").ToLowerInvariant();
+            Updater.Install(r, exe);
+            Ok(File.ReadAllText(exe) == "new version" && Directory.GetFiles(dir, "*.old-*").Length == 1 && !File.Exists(exe + ".new"), "replaces a program while it runs");
+            p.Kill(); p.WaitForExit();
+        }
+        Directory.Delete(dir, true);
     }
 
     static void Real()
@@ -322,7 +348,7 @@ static class Tests
             ContextMenu cm = w.Menu(); Ok(cm.Items.Count > 8, "menu builds");
             cm.PlacementTarget = w; cm.IsOpen = true; Part(cm, "menu" + x); cm.IsOpen = false;
             w.Width = 1000; Shot(w, "narrow" + x);
-            w.SelectView("failed"); Shot(w, "failed" + x);
+            w.ShowUpdate(new Release { Version = new Version("1.0.9"), Notes = "" }); w.SelectView("failed"); Shot(w, "failed" + x);
             var d = new TaskDoc(DemoData().Tasks[2].Xml); var tr = d.ReadTriggers();
             tr.Add(new TriggerModel { Kind = TriggerKind.Monthly, Start = DateTime.Today.AddHours(9), LastDay = true }); tr.Add(new TriggerModel { Kind = TriggerKind.Daily, Start = DateTime.Today.AddHours(8), Repeat = "PT90S", RepeatFor = "PT10H", Until = DateTime.Today.AddMonths(6) }); tr.Add(new TriggerModel { Kind = TriggerKind.Event, Source = "x" }); EventPreset.All[2].Apply(tr[3]);
             tr.Add(new TriggerModel { Kind = TriggerKind.AfterTask, AfterPath = "\\Backups\\Back up documents" }); d.OnlyIdle = true; d.WriteTriggers(tr);

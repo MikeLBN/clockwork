@@ -32,6 +32,12 @@ Anything the editor doesn't cover is kept as it is and can be changed with *Edit
 | Del | Delete |
 | F5 | Refresh |
 
+## Updates
+
+Clockwork looks for a new release on GitHub when it starts and shows *Update to v…* in the sidebar. Nothing is installed until you click it. The download is checked against GitHub's SHA-256 before it replaces the old version. Click the version number to check by hand.
+
+`Clockwork.exe --update` does it without a window, for example from a scheduled task. Exit code 0 means updated or already current.
+
 ## Building
 
 `build.bat` uses the C# compiler included with Windows. GitHub Actions builds, tests against the real Task Scheduler and publishes a release on every push to `main`.
