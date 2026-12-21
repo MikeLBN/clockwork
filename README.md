@@ -50,3 +50,16 @@ Clockwork is in English. It is ready for other languages, but they come from peo
 ## Building
 
 `build.bat` uses the C# compiler included with Windows. GitHub Actions builds, tests against the real Task Scheduler and publishes a release on every push to `main`.
+
+## Disclaimer
+
+**Made by Claude, Anthropic's AI model, directed by MikeLBN.** MikeLBN decided what it should do and steered the changes; Claude wrote the code.
+
+It is provided "as is", without warranty of any kind, express or implied, including but not limited to the warranties of merchantability, fitness for a particular purpose and noninfringement. In no event shall MikeLBN, or anyone else involved in making it, be liable for any claim, damages, loss of data or other liability arising from the software or from using it. You use it at your own risk, so keep backups of anything that matters.
+
+It is not an official product of Anthropic or of any company whose products it works with. Names and trademarks belong to their owners.
+
+## Dependencies
+
+- .NET Framework 4.8 (part of Windows), including WPF. No other libraries
+- Website only: the [Barlow](https://github.com/jpt/barlow) font (SIL OFL 1.1)
