@@ -4,14 +4,18 @@
 
 ![Clockwork listing failed tasks, in dark mode](docs/clockwork.png)
 
-A light, modern manager for Windows Task Scheduler. One small `.exe`, built on WPF and the .NET Framework that already ship with Windows 10 and 11. Nothing to install.
+The Task Scheduler window Microsoft should have made.
+
+Clockwork is a nicer, modern interface for the Task Scheduler already in Windows. It is not a scheduler of its own: it shows and edits the same tasks, and Windows keeps and runs them. Close or delete Clockwork and they carry on.
+
+One small `.exe`, built on WPF and the .NET Framework that already ship with Windows 10 and 11. Nothing to install.
 
 - **Your tasks first.** Windows' own tasks sit in a separate view.
 - **Any interval** from a minute to 31 days, exact to the second: 90 seconds, 1h 30m.
 - **Type a schedule:** `every 90 seconds`, `weekdays at 8:30`, `first Monday at 9`, `every 15 minutes from 8:00 for 10 hours`, `when I unlock`.
 - **See the next runs** while you edit.
 - **After another task:** when it succeeds, fails or finishes. Plus lock and unlock, idle, waking from sleep, a network connecting, a crash, or any event by ID or query.
-- **Everything Windows can do,** including what its own window hides: priority, automatic maintenance, temporary tasks, runs without a console window.
+- **Nearly everything Windows can do,** including what its own window hides: priority, automatic maintenance, temporary tasks, runs without a console window.
 - **Folders:** add one with + in the sidebar, or right-click a folder to add one inside it.
 - **Other PCs** on your network.
 - **Plain words** for schedules and results: "Weekdays at 08:00", "File not found".
