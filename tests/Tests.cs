@@ -178,7 +178,7 @@ static class Tests
         if (string.IsNullOrEmpty(s) || Data.Contains(s) || s.StartsWith("\\") || s.Contains("robocopy") || s.Contains("Microsoft-") || s.Contains(":\\") || s.Contains("/")) return;
         // one leftover English word with a plain vowel, that isn't a day, month, account or program name
         string r = System.Text.RegularExpressions.Regex.Replace(s, "\"[^\"]*\"|(Mon|Tue|Wed|Thu|Fri|Sat|Sun|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*", "");
-        foreach (string me in new[] { Who.Short(Who.MyId), Environment.MachineName }) r = r.Replace(me, "");
+        foreach (string me in new[] { Who.Short(Who.MyId), Environment.MachineName, "System" }.Concat(Engine.Networks().Select(n => n.Value))) r = r.Replace(me, "");
         if (System.Text.RegularExpressions.Regex.Matches(r, @"\p{L}+").Cast<System.Text.RegularExpressions.Match>().Any(x => x.Length > 2 && x.Value.All(ch => ch < 128) && x.Value.Substring(1).Any(ch => "aeiouy".IndexOf(ch) >= 0))) plain.Add(s);
     }
 

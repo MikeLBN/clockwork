@@ -593,7 +593,7 @@ namespace Clockwork
             foreach (EventPreset x in EventPreset.All) { pairs.Add(L.T(x.Name)); pairs.Add(x.Name); }
             pairs.AddRange(new[] { L.T("Choose log and event ID"), "ids", L.T("Custom query"), "query" });
             string mode = t.Query != "" ? "query" : now != null && !open.Contains(t) ? now.Name : "ids";
-            p.Children.Add(Row("Event", null, Choice.Box(mode, v => v, v =>
+            p.Children.Add(Row(L.T("Event"), null, Choice.Box(mode, v => v, v =>
             {
                 EventPreset x = EventPreset.All.FirstOrDefault(y => y.Name == v);
                 if (x != null) { x.Apply(t); open.Remove(t); }
