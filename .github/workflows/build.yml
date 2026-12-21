@@ -2,7 +2,7 @@ name: build
 on:
   push:
     branches: [ main ]
-    paths-ignore: [ 'docs/**', '*.md' ]     # the website and texts don't need a new release
+    paths-ignore: [ 'docs/**', '*.md', '.github/workflows/static.yml' ]     # the website and texts don't need a new release
   workflow_dispatch:
 permissions:
   contents: write
