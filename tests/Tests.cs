@@ -180,6 +180,14 @@ static class Tests
             Engine.Do("delete", Dir + "\\" + n1, null, null, null);
         }
 
+        for (int back0 = 1; back0 <= 15; back0 += 2)
+        {
+            var m = new TriggerModel { Kind = TriggerKind.Weekly, Interval = back0 % 4 == 1 ? 2 : 3, Days = new HashSet<DayOfWeek> { DayOfWeek.Monday, DayOfWeek.Friday }, Start = DateTime.Today.AddDays(-back0).AddHours(10) };
+            Save("Weeks", Doc("cmd.exe", "/c exit 0", m));
+            DateTime ours = m.Next(DateTime.Now).First(); DateTime? w = Engine.Get(Dir + "\\Weeks").NextRun;
+            Ok(w == ours, "every " + m.Interval + " weeks, begun on a " + m.Start.DayOfWeek + ": " + ours + (w == ours ? "" : ", Windows " + w));
+        }
+
         foreach (string who in new[] { "s4u", "system", "localservice", "networkservice", "me" })
         {
             TaskDoc d = Doc("cmd.exe", "/c exit 0", kinds[1]); d.Account = who;

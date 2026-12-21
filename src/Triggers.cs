@@ -417,8 +417,8 @@ namespace Clockwork
                 case TriggerKind.Once: return d == Start.Date;
                 case TriggerKind.Daily: return (d - Start.Date).Days % Interval == 0;
                 case TriggerKind.Weekly:
-                    DateTime a = Start.Date.AddDays(-(int)Start.DayOfWeek), b = d.AddDays(-(int)d.DayOfWeek);
-                    return Days.Contains(d.DayOfWeek) && (b - a).Days / 7 % Interval == 0;
+                    // Windows counts weeks as 7-day blocks from the start date, not as calendar weeks
+                    return Days.Contains(d.DayOfWeek) && (d - Start.Date).Days / 7 % Interval == 0;
                 case TriggerKind.Monthly:
                     return Months.Contains(d.Month) && (MonthDays.Contains(d.Day) || (LastDay && d.AddDays(1).Month != d.Month));
                 case TriggerKind.MonthlyDow:
