@@ -27,6 +27,9 @@
   <Geometry x:Key="iRight">M6.5,4.5 L10,8 L6.5,11.5</Geometry>
   <Geometry x:Key="iTerminal">M2.5,3 H13.5 V13 H2.5 Z M5,6 L7,8 L5,10 M8.5,10.3 H11</Geometry>
   <Geometry x:Key="iCalendar">M3,4 H13 V13 H3 Z M3,7 H13 M5.7,2.6 V5 M10.3,2.6 V5</Geometry>
+  <Geometry x:Key="iPc">M2.5,3 H13.5 V10.5 H2.5 Z M8,10.5 V13 M5.5,13 H10.5</Geometry>
+  <Geometry x:Key="iUp">M4.5,9.5 L8,6 L11.5,9.5</Geometry>
+  <Geometry x:Key="iBolt">M9,2.2 L3.8,9 H7.6 L6.8,13.8 L12.2,6.8 H8.3 Z</Geometry>
   <Geometry x:Key="iGear">M3,5 H8 M11,5 H13 M11,5 A1.5,1.5 0 1 1 8,5 A1.5,1.5 0 1 1 11,5 M3,11 H5 M8,11 H13 M8,11 A1.5,1.5 0 1 1 5,11 A1.5,1.5 0 1 1 8,11</Geometry>
 
   <Style x:Key="Icon" TargetType="Path">

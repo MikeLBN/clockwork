@@ -77,7 +77,17 @@ namespace Clockwork
                 return Enabled ? s : "Turned off · " + s;
             }
         }
-        public string NextLine { get { return Enabled && Info.NextRun != null ? "Next run: " + NextText : ""; } }
+        public string NextLine
+        {
+            get
+            {
+                if (!Enabled || Info.NextRun == null) return "";
+                // Windows only tells the next run; the ones after it are worked out here
+                List<DateTime> l = TaskDoc.NextRuns(Doc.ReadTriggers(), Info.NextRun.Value, 3);
+                l.Insert(0, Info.NextRun.Value);
+                return "Next: " + string.Join("\n", l.Select((d, i) => (i > 0 ? "then " : "") + Fmt.When(d)).ToArray());
+            }
+        }
         public string Description { get { return Doc.Description; } }
         public List<string> Actions { get { return Doc.Actions; } }
         public List<string> Triggers
@@ -188,6 +198,7 @@ namespace Clockwork
             F<Button>("bRefresh").Click += (s, e) => Reload(true);
             F<Button>("bNew").Click += (s, e) => New();
             F<Button>("bImport").Click += (s, e) => ImportDialog();
+            F<Button>("bPc").Click += (s, e) => PickPc();
             F<Button>("bAdmin").Click += (s, e) => { if (Program.RestartAsAdmin(shown == null ? null : shown.Path)) Close(); };
             F<Button>("bRun").Click += (s, e) => { if (shown != null) Do(shown.IsRunning ? "stop" : "run", Picked()); };
             F<Button>("bEdit").Click += (s, e) => Edit();
@@ -272,6 +283,7 @@ namespace Clockwork
                 }
             }
             nav.SelectedItem = views.FirstOrDefault(v => v.Id == was) ?? views[0];
+            foreach (NavItem v in views) if (v.Test != null) v.Count = rows.Count(v.Test);
         }
 
         void AddView(string id, string text, string icon, Func<TaskRow, bool> test)
@@ -346,18 +358,37 @@ namespace Clockwork
         // ---- loading
 
         string running = "";
+        bool polling;
 
-        /// <summary>Reads the list again only when a task started, ended or came due.</summary>
+        /// <summary>Looks again only at tasks that started, ended or came due.</summary>
         async void Poll()
         {
-            if (loading) return;
-            string now;
-            try { now = await Task.Run(() => Engine.Running()); } catch (Exception) { return; }
+            if (loading || polling) return;
             DateTime t = DateTime.Now;
-            bool due = rows.Any(r => r.Enabled && r.Info.NextRun != null && r.Info.NextRun < t);
-            if (now == running && !due) return;
+            var due = new HashSet<string>(rows.Where(r => r.Enabled && r.Info.NextRun != null && r.Info.NextRun < t).Select(r => r.Path));
+            string was = running, now = was;
+            var fresh = new List<TaskInfo>();
+            polling = true;
+            try
+            {
+                await Task.Run(() =>
+                {
+                    now = Engine.Running();
+                    if (now != was) { var a = new HashSet<string>(was.Split('|')); a.SymmetricExceptWith(now.Split('|')); due.UnionWith(a.Where(x => x != "")); }
+                    foreach (string p in due) try { fresh.Add(Engine.Get(p)); } catch (Exception) { }
+                });
+            }
+            catch (Exception) { return; }
+            finally { polling = false; }
             running = now;
-            Reload(false);
+            if (loading || fresh.Count == 0) return;
+            bool changed = false, detail = false;
+            foreach (TaskInfo i in fresh)
+            {
+                TaskRow r = rows.FirstOrDefault(x => x.Path == i.Path);
+                if (r != null && r.Update(i)) { changed = true; detail |= r == shown; }
+            }
+            if (changed) Changed(detail);
         }
 
         async void Reload(bool full)
@@ -401,15 +432,21 @@ namespace Clockwork
 
             var own = s.Folders.Where(f => f != "\\" && f != "\\Microsoft" && !f.StartsWith("\\Microsoft\\")).OrderBy(f => f, StringComparer.CurrentCultureIgnoreCase);
             if (!own.SequenceEqual(views.Where(v => v.FolderPath != null).Select(v => v.FolderPath))) BuildViews(s.Folders);
-            foreach (NavItem v in views) if (v.Test != null) v.Count = rows.Count(v.Test);
-            if (changed) view.Refresh();
-            ShowEmpty();
+            if (changed) Changed(false); else ShowEmpty();
             if (select != null)
             {
                 TaskRow r = rows.FirstOrDefault(x => x.Path.Equals(select, StringComparison.OrdinalIgnoreCase));
                 select = null;
                 if (r != null) { if (!Shown(r)) { search.Clear(); SelectView(r.IsWindows ? "windows" : "mine"); } SelectTask(r.Path); }
             }
+            if (detail) { shown = null; ShowDetails(); }
+        }
+
+        void Changed(bool detail)
+        {
+            foreach (NavItem v in views) if (v.Test != null) v.Count = rows.Count(v.Test);
+            view.Refresh();
+            ShowEmpty();
             if (detail) { shown = null; ShowDetails(); }
         }
 
@@ -482,7 +519,7 @@ namespace Clockwork
                 string cmd = p[0].Doc.Command, line = string.Join("\r\n", p[0].Actions.ToArray());
                 m.Items.Add(new Separator());
                 m.Items.Add(UI.Item("Copy command", "iTerminal", "", cmd != "", () => { try { Clipboard.SetText(line); Toast("Command copied"); } catch (Exception) { Toast("The clipboard is busy. Try again."); } }));
-                string file = Environment.ExpandEnvironmentVariables(cmd.Trim('"', ' '));
+                string file = Engine.Server != null ? "" : Environment.ExpandEnvironmentVariables(cmd.Trim('"', ' '));
                 m.Items.Add(UI.Item("Open file location", "iFolder", "", System.IO.Path.IsPathRooted(SafePath(file)) && File.Exists(file),
                     () => Process.Start("explorer.exe", "/select,\"" + file + "\"")));
             }
@@ -551,13 +588,26 @@ namespace Clockwork
             return l;
         }
 
+        List<string> TaskPaths() { return rows.OrderBy(r => r.IsWindows).ThenBy(r => r.Path, StringComparer.CurrentCultureIgnoreCase).Select(r => r.Path).ToList(); }
+
+        void PickPc()
+        {
+            var w = new ConnectWindow { Owner = this };
+            if (w.ShowDialog() != true) return;
+            F<TextBlock>("pcText").Text = Engine.Server ?? "This PC";
+            F<Button>("bAdmin").Visibility = Engine.IsAdmin || Engine.Server != null ? Visibility.Collapsed : Visibility.Visible;
+            rows.Clear(); running = ""; loaded = false; search.Clear(); SelectView("mine");
+            ShowEmpty();
+            Reload(true);
+        }
+
         void New() { var v = nav.SelectedItem as NavItem; New(v == null ? null : v.FolderPath); }
-        void New(string folder) { Edit(new EditorWindow(TaskDoc.New(), folder ?? "\\", "", null, Folders())); }
+        void New(string folder) { Edit(new EditorWindow(TaskDoc.New(), folder ?? "\\", "", null, Folders(), TaskPaths())); }
 
         void Edit()
         {
             if (shown == null) return;
-            Edit(new EditorWindow(new TaskDoc(shown.Info.Xml), shown.Info.Folder, shown.Name, shown.Path, Folders()));
+            Edit(new EditorWindow(new TaskDoc(shown.Info.Xml), shown.Info.Folder, shown.Name, shown.Path, Folders(), TaskPaths()));
         }
 
         void Duplicate(TaskRow r)
@@ -566,7 +616,7 @@ namespace Clockwork
             d.RemoveUri();
             string name = r.Name + " copy";
             for (int n = 2; rows.Any(x => x.Info.Folder == r.Info.Folder && x.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); n++) name = r.Name + " copy " + n;
-            Edit(new EditorWindow(d, r.Info.Folder, name, null, Folders()));
+            Edit(new EditorWindow(d, r.Info.Folder, name, null, Folders(), TaskPaths()));
         }
 
         void Edit(Window w)
@@ -633,7 +683,7 @@ namespace Clockwork
                 {
                     var d = new TaskDoc(File.ReadAllText(f));
                     d.RemoveUri();
-                    Edit(new EditorWindow(d, (v == null ? null : v.FolderPath) ?? "\\", System.IO.Path.GetFileNameWithoutExtension(f), null, Folders()));
+                    Edit(new EditorWindow(d, (v == null ? null : v.FolderPath) ?? "\\", System.IO.Path.GetFileNameWithoutExtension(f), null, Folders(), TaskPaths()));
                 }
                 catch (Exception e) { Dialogs.Tell(this, "Couldn't import " + System.IO.Path.GetFileName(f), e.Message); }
         }

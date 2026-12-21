@@ -52,12 +52,45 @@ static class Tests
     {
         Console.WriteLine("Words");
         var at = new DateTime(2030, 1, 5, 8, 30, 0);
+        at = new DateTime(2020, 1, 5, 8, 30, 0);
         Eq(new TriggerModel { Start = at }.Describe(), "Every day at 08:30", "daily");
         Eq(new TriggerModel { Start = at, Repeat = "PT15M" }.Describe(), "Every 15 minutes", "every 15 minutes");
         Eq(new TriggerModel { Start = at, Repeat = "PT1H" }.Describe(), "Every hour", "every hour");
         Eq(new TriggerModel { Start = at, Kind = TriggerKind.Weekly, Days = new HashSet<DayOfWeek> { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday } }.Describe(), "Weekdays at 08:30", "weekdays");
         Eq(new TriggerModel { Start = at, Kind = TriggerKind.Monthly, LastDay = true }.Describe(), "Monthly on day 1, last at 08:30", "monthly");
-        Eq(new TriggerModel { Start = at, Kind = TriggerKind.Once }.Describe(), "Once, Jan 5, 2030 at 08:30", "once");
+        Eq(new TriggerModel { Start = new DateTime(2030, 1, 5, 8, 30, 0), Kind = TriggerKind.Once }.Describe(), "Once, Jan 5, 2030 at 08:30", "once");
+        // typed schedules
+        string[] typed = { "every 90 seconds", "Every 1 minute 30 seconds", "every 15s", "Every 15 seconds", "every 1.5 hours", "Every 1 hour 30 minutes", "hourly", "Every hour", "every half hour", "Every 30 minutes",
+            "weekdays at 8:30", "Weekdays at 08:30", "mon-fri 8:30:15", "Weekdays at 08:30:15", "Mon, Wed at 7", "Mon, Wed at 07:00", "every tuesday at 6pm", "Tue at 18:00", "weekends at noon", "Weekends at 12:00",
+            "every day at 20:00", "Every day at 20:00", "8:30", "Every day at 08:30", "every 3 days at 9", "Every 3 days at 09:00", "every 2 weeks on friday at 10", "Fri at 10:00, every 2 weeks",
+            "first monday at 9", "Monthly on the first Mon at 09:00", "last friday of june at 17:00", "Monthly on the last Fri at 17:00 in Jun", "last day of the month at 18:00", "Monthly on the last day at 18:00", "monthly on 1, 15 at 9", "Monthly on day 1, 15 at 09:00",
+            "every 15 minutes from 8:00 for 10 hours", "Every day at 08:00, then every 15 minutes for 10 hours", "every 30 seconds on weekdays from 9:00 for 8h", "Weekdays at 09:00, then every 30 seconds for 8 hours",
+            "on startup", "When Windows starts", "when i unlock", "When you unlock the PC", "lock", "When you lock the PC", "at logon", "When you sign in", "when idle", "When the PC is idle", "wakes from sleep", "When the PC wakes from sleep" };
+        for (int i = 0; i < typed.Length; i += 2) { TriggerModel q = Quick.Parse(typed[i]); Eq(q == null ? "?" : q.Describe(), typed[i + 1], "\"" + typed[i] + "\""); }
+        foreach (string bad in new[] { "", "asdf", "every", "every banana", "at 25:00", "every 5 bananas" }) Ok(Quick.Parse(bad) == null, "not a schedule: \"" + bad + "\"");
+        string iso;
+        string[] len = { "90 seconds", "PT1M30S", "90s", "PT1M30S", "1h 30m", "PT1H30M", "1:30:05", "PT1H30M5S", "1.5 hours", "PT1H30M", "2 days and 3 seconds", "P2DT3S", "a minute", "PT1M", "1 week", "P7D", "0s", "PT0S" };
+        for (int i = 0; i < len.Length; i += 2) Eq(Fmt.TryDuration(len[i], out iso) ? iso : "?", len[i + 1], "length " + len[i]);
+        foreach (string x in new[] { "", "5", "5 bananas", "h", "-5s" }) Ok(!Fmt.TryDuration(x, out iso), "not a length: \"" + x + "\"");
+        foreach (string x in new[] { "PT1M30S", "PT1H30M5S", "P2DT3S", "P7D" }) Ok(Fmt.TryDuration(Fmt.Duration(x), out iso) && Fmt.Span(iso) == Fmt.Span(x), "length text reads back " + x);
+
+        // next runs
+        var now = new DateTime(2026, 12, 21, 14, 0, 7);
+        Func<string, string> nx = q => string.Join(" ", Quick.Parse(q).Next(now).Take(3).Select(d => d.ToString("MMdd-HHmmss")).ToArray());
+        TriggerModel fast = Quick.Parse("every 15 seconds"); fast.Start = new DateTime(2016, 1, 1);
+        Eq(string.Join(" ", fast.Next(now).Take(3).Select(d => d.ToString("HHmmss")).ToArray()), "140015 140030 140045", "next: every 15 seconds, started 10 years ago");
+        TriggerModel win = Quick.Parse("every 4 hours on weekdays from 8:00 for 10 hours"); win.Start = new DateTime(2026, 12, 1, 8, 0, 0);
+        Eq(string.Join(" ", win.Next(now).Take(4).Select(d => d.ToString("MMdd-HH")).ToArray()), "1221-16 1222-08 1222-12 1222-16", "next: a window on weekdays");
+        TriggerModel dow = Quick.Parse("last friday at 9"); dow.Start = new DateTime(2026, 12, 1, 9, 0, 0);
+        Eq(string.Join(" ", dow.Next(now).Take(3).Select(d => d.ToString("MMdd")).ToArray()), "1225 0129 0226", "next: last Friday");
+        dow.Until = new DateTime(2027, 2, 1); Eq(dow.Next(now).Count(), 2, "next: stops at expiry");
+
+        // below a minute
+        foreach (int sec in new[] { 2, 5, 7, 10, 30, 45, 59 })
+        {
+            TriggerModel q = Quick.Parse("every " + sec + " seconds"); var x = q.ToXml(); var back = TriggerModel.ReadAll(x);
+            Ok(back.Count == 1 && back[0].Repeat == "PT" + sec + "S" && back[0].Describe() == q.Describe() && back[0].ToXml().Count == x.Count, "every " + sec + " s = " + x.Count + " native triggers, shown as one");
+        }
         TimeSpan t;
         foreach (string s in new[] { "18:30", "1830", "18.30", "6:30 PM", "6:30pm" }) Ok(Fmt.TryTime(s, out t) && t == new TimeSpan(18, 30, 0), "time " + s);
         Ok(!Fmt.TryTime("25:00", out t) && !Fmt.TryTime("", out t), "bad times refused");
@@ -84,11 +117,22 @@ static class Tests
         {
             var r = new TaskRow(i);
             if (r.Schedule.Contains("Custom trigger")) { custom++; Console.WriteLine("        custom: " + i.Path); }
-            string t = r.StatusText + r.RunsAs + string.Join("", r.Conditions.ToArray());
+            string t = r.StatusText + r.RunsAs + r.NextLine + string.Join("", r.Conditions.ToArray());
             var d = new TaskDoc(i.Xml); string before = d.Xml;
             d.WriteTriggers(d.ReadTriggers()); d.Account = d.Account; d.Highest = d.Highest; d.Description = d.Description; d.OnlyPluggedIn = d.OnlyPluggedIn; d.Retry = d.Retry; d.TimeLimit = d.TimeLimit;
             n++; if (System.Xml.Linq.XNode.DeepEquals(System.Xml.Linq.XDocument.Parse(before), System.Xml.Linq.XDocument.Parse(d.Xml))) same++; else Console.WriteLine("        changed: " + i.Path);
         }
+        // our idea of the next run against Windows' own
+        int right = 0, checkedRuns = 0;
+        foreach (TaskInfo i in s.Tasks.Where(x => x.Enabled && x.NextRun != null))
+        {
+            var tr0 = new TaskDoc(i.Xml).ReadTriggers();
+            if (tr0.Any(x => !x.Timed || x.RandomDelay != "" || x.Utc) || new TaskDoc(i.Xml).MaintainEvery != "") continue;
+            List<DateTime> mineRuns = TaskDoc.NextRuns(tr0, DateTime.Now, 1);
+            checkedRuns++;
+            if (mineRuns.Count == 1 && Math.Abs((mineRuns[0] - i.NextRun.Value).TotalSeconds) < 61) right++; else Console.WriteLine("        next differs: " + i.Path + " Windows " + i.NextRun + " ours " + (mineRuns.Count == 0 ? "-" : mineRuns[0].ToString()) + " " + tr0[0].Describe());
+        }
+        Console.WriteLine("        next runs agree with Windows: " + right + " of " + checkedRuns);
         Eq(same, n, "opening and saving without edits changes nothing, all tasks");
 
         // every kind of trigger is accepted and reads back the same
@@ -98,29 +142,66 @@ static class Tests
             new TriggerModel { Kind = TriggerKind.Daily, Start = at, Interval = 3, Enabled = false },
             new TriggerModel { Kind = TriggerKind.Weekly, Start = at, Interval = 2, Days = new HashSet<DayOfWeek> { DayOfWeek.Monday, DayOfWeek.Friday } },
             new TriggerModel { Kind = TriggerKind.Monthly, Start = at, LastDay = true, Months = new SortedSet<int> { 1, 6 }, Repeat = "PT5M", RepeatFor = "P1D" },
-            new TriggerModel { Kind = TriggerKind.Logon, LogonUser = Who.MySid, Delay = "PT1M" },
+            new TriggerModel { Kind = TriggerKind.Logon, User = Who.MySid, Delay = "PT1M" },
             new TriggerModel { Kind = TriggerKind.Logon, Repeat = "PT1H" },
-            new TriggerModel { Kind = TriggerKind.Startup, Delay = "PT30S" } };
+            new TriggerModel { Kind = TriggerKind.Startup, Delay = "PT30S" },
+            new TriggerModel { Kind = TriggerKind.MonthlyDow, Start = at, Weeks = new SortedSet<int> { 1, 5 }, Days = new HashSet<DayOfWeek> { DayOfWeek.Friday }, RandomDelay = "PT17S", Limit = "PT45S", Until = at.AddYears(1), Utc = true },
+            new TriggerModel { Kind = TriggerKind.Session, State = "SessionLock", User = Who.MySid, Delay = "PT3S" },
+            new TriggerModel { Kind = TriggerKind.Session, State = "RemoteConnect", Repeat = "PT1M7S", RepeatFor = "PT10M", StopAtEnd = true },
+            new TriggerModel { Kind = TriggerKind.Idle, Limit = "PT1H" },
+            new TriggerModel { Kind = TriggerKind.Created, Delay = "PT5M", From = at },
+            new TriggerModel { Kind = TriggerKind.AfterTask, AfterPath = "\\It's here", AfterResult = "bad" },
+            new TriggerModel { Kind = TriggerKind.Event, Source = "Application Error", Log = "Application", EventIds = "1000, 1001" },
+            new TriggerModel { Kind = TriggerKind.Event, Query = "<QueryList><Query Id=\"0\" Path=\"System\"><Select Path=\"System\">*[System[Level=1]]</Select></Query></QueryList>" } };
         TaskDoc all = Doc("cmd.exe", "/c exit 0", kinds);
-        all.Description = "Zażółć <&>"; all.Wake = true; all.NeedNetwork = true; all.OnlyPluggedIn = true; all.Hidden = true; all.Retry = "PT5M|3"; all.TimeLimit = "PT0S"; all.Overlap = "Queue"; all.Highest = true;
+        all.Description = "Zażółć <&>"; all.Wake = true; all.NeedNetwork = true; all.OnlyPluggedIn = true; all.StopOnBattery = false; all.Priority = "5"; all.DeleteAfter = "PT0S"; all.OnlyIdle = true; all.IdleFor = "PT45S"; all.IdleWait = "PT2H"; all.IdleStop = false; all.IdleRestart = true; all.AllowManual = false; all.AllowKill = false; all.NotInRemoteApp = true; all.MaintainEvery = "P2D"; all.MaintainBy = "P7D"; all.Hidden = true; all.Retry = "PT5M|3"; all.TimeLimit = "PT0S"; all.Overlap = "Queue"; all.Highest = true;
         Eq(Save("All", all), 0, "saves every trigger and setting");
         var back = new TaskDoc(Engine.Get(Dir + "\\All").Xml);
         Eq(string.Join(" / ", back.ReadTriggers().Select(x => x.Describe()).ToArray()), string.Join(" / ", kinds.Select(x => x.Describe()).ToArray()), "triggers read back");
-        Ok(back.Description == "Zażółć <&>" && back.Wake && back.NeedNetwork && back.OnlyPluggedIn && back.Hidden && back.Retry == "PT5M|3" && back.TimeLimit == "PT0S" && back.Overlap == "Queue" && back.Highest && back.Account == "me", "settings read back");
-        var tr = back.ReadTriggers(); tr[1].Interval = 1; tr[1].Enabled = true; tr[2].Kind = TriggerKind.Daily; tr[0].Repeat = ""; tr.RemoveAt(6);
+        Ok(back.Description == "Zażółć <&>" && back.Wake && back.NeedNetwork && back.OnlyPluggedIn && back.Hidden && back.Retry == "PT5M|3" && back.TimeLimit == "PT0S" && back.Overlap == "Queue" && back.Highest && back.Account == "me" && !back.StopOnBattery && back.Priority == "5" && back.DeleteAfter == "PT0S" && back.OnlyIdle && back.IdleFor == "PT45S" && back.IdleWait == "PT2H" && !back.IdleStop && back.IdleRestart && !back.AllowManual && !back.AllowKill && back.NotInRemoteApp && back.MaintainEvery == "P2D" && back.MaintainBy == "P7D", "settings read back");
+        var tr = back.ReadTriggers(); tr[1].Interval = 1; tr[1].Enabled = true; tr[2].Kind = TriggerKind.Daily; tr[0].Repeat = ""; tr.RemoveRange(8, 7);
         back.WriteTriggers(tr); back.Retry = ""; back.Highest = false;
         Eq(Save("All", back), 0, "saves edited triggers");
-        Eq(new TaskDoc(Engine.Get(Dir + "\\All").Xml).ReadTriggers().Count, 6, "edits read back");
+        Eq(new TaskDoc(Engine.Get(Dir + "\\All").Xml).ReadTriggers().Count, 8, "edits read back");
 
-        foreach (string who in new[] { "s4u", "system", "me" })
+        foreach (string who in new[] { "s4u", "system", "localservice", "networkservice", "me" })
         {
             TaskDoc d = Doc("cmd.exe", "/c exit 0", kinds[1]); d.Account = who;
             Eq(Save("As " + who, d), 0, "saves account " + who);
             Eq(new TaskDoc(Engine.Get(Dir + "\\As " + who).Xml).Account, who, "account " + who + " reads back");
         }
 
+        string gsid; TaskDoc grp = Doc("cmd.exe", "/c exit 0");
+        Eq(Who.Lookup("Users", out gsid), 2, "finds a group"); grp.SetOther(gsid, true, null); Eq(Save("Group", grp), 0, "saves a task for a group");
+        Eq(Who.Lookup("No such person", out gsid), 0, "unknown account");
+        TaskDoc vol = Doc("cmd.exe", "/c exit 0"); vol.Volatile = true; Eq(Save("Volatile", vol), 0, "saves a temporary task");
+        foreach (var net in Engine.Networks().Take(1)) { TaskDoc nd = Doc("cmd.exe", "/c exit 0"); nd.NeedNetwork = true; nd.Network = net.Key + "|" + net.Value; Eq(Save("Net", nd), 0, "saves one network"); Eq(new TaskDoc(Engine.Get(Dir + "\\Net").Xml).Network, net.Key + "|" + net.Value, "network reads back"); }
+        TaskDoc many = TaskDoc.New(); var steps = new[] { new ActionModel(null) { Command = "cmd.exe", Arguments = "/c echo a>\"%TEMP%\\cw a.txt\"", Quiet = true, Dir = "C:\\" }, new ActionModel(null) { Command = "C:\\Windows\\System32\\cmd.exe", Arguments = "/c exit 0" } };
+        many.WriteActions(steps); many.Account = "system"; Eq(Save("Steps", many), 0, "saves two steps, one without a window");
+        var sb = new TaskDoc(Engine.Get(Dir + "\\Steps").Xml).ReadActions();
+        Ok(sb.Count == 2 && sb[0].Quiet && sb[0].Command == "cmd.exe" && sb[0].Arguments == steps[0].Arguments && sb[0].Dir == "C:\\" && !sb[1].Quiet, "steps read back");
+
         Eq(Engine.Do("create", Dir + "\\All", back.Xml, null, null), unchecked((int)0x800700B7), "won't overwrite another task");
         Ok(Engine.Do("save", Dir + "\\Bad", back.Xml.Replace("<Interval>", "<Interval>x"), null, null) != 0, "bad XML refused: " + Engine.LastError);
+
+        // faster than Windows allows, and one task after another
+        Engine.Do("history", "\\", null, null, null);
+        TaskDoc quickOne = Doc("cmd.exe", "/c exit 0", Quick.Parse("every 7 seconds")); quickOne.Account = "system"; Eq(Save("Every 7", quickOne), 0, "saves every 7 seconds");
+        TriggerModel after = new TriggerModel { Kind = TriggerKind.AfterTask, AfterPath = Dir + "\\Every 7", AfterResult = "ok" }, never = new TriggerModel { Kind = TriggerKind.AfterTask, AfterPath = Dir + "\\Every 7", AfterResult = "bad" };
+        TaskDoc chain = Doc("cmd.exe", "/c exit 0", after); chain.Account = "system"; Eq(Save("Chain", chain), 0, "saves a chained task");
+        TaskDoc chain2 = Doc("cmd.exe", "/c exit 0", never); chain2.Account = "system"; Save("Never", chain2);
+        Eq(new TaskDoc(Engine.Get(Dir + "\\Every 7").Xml).Schedule, "Every 7 seconds", "Windows gives it back as one trigger");
+        Thread.Sleep(45000);
+        List<RunRecord> beats = Engine.ReadHistory(Dir + "\\Every 7").Runs.Where(x => x.Note == null).OrderBy(x => x.When).ToList();
+        Console.WriteLine("        ran at " + string.Join(", ", beats.Select(x => x.When.ToString("ss.f")).ToArray()));
+        Ok(beats.Count >= 5 && Enumerable.Range(1, beats.Count - 1).All(i => Math.Abs((beats[i].When - beats[i - 1].When).TotalSeconds - 7) < 1.5), "really runs every 7 seconds");
+        Ok(Engine.Get(Dir + "\\Chain").LastRun != null, "chained task ran after it"); Ok(Engine.Get(Dir + "\\Never").LastRun == null, "the one waiting for a failure didn't");
+        Engine.Do("disable", Dir + "\\Every 7", null, null, null);
+
+        // the same PC, over the network
+        try { Engine.Use(Environment.MachineName, null, null); Ok(Engine.Load(null).Tasks.Count > 30 && Who.Remote != null, "lists a PC by name, as " + Who.Remote); Eq(Save("Remote", Doc("cmd.exe", "/c exit 0")), 0, "saves on a PC by name"); Ok(Engine.ReadHistory(Dir + "\\Every 7").Runs.Count > 0, "history of a PC by name"); }
+        finally { Engine.Use(null, null, null); }
+        try { Engine.Use("no-such-pc-here", null, null); Ok(false, "missing PC"); } catch (Exception e) { Ok(Engine.Server == null, "missing PC reported: 0x" + e.HResult.ToString("X8")); }
 
         // run, results, stop, on / off, delete, history
         Engine.Do("history", "\\", null, null, null);
@@ -168,7 +249,7 @@ static class Tests
         s.Tasks.Add(Demo("\\Updaters", "Update ffmpeg", @"C:\Tools\ffmpeg-updater.exe", "/silent", 3, true, 30, 0, 90, "", new TriggerModel { Kind = TriggerKind.Weekly, Start = d.AddHours(12), Days = new HashSet<DayOfWeek> { DayOfWeek.Friday } }));
         s.Tasks.Add(Demo("\\Updaters", "Update media player", @"C:\Tools\mpc-updater.exe", "/silent", 3, true, 30, unchecked((int)0x80070002), 90, "", new TriggerModel { Kind = TriggerKind.Weekly, Start = d.AddHours(12), Days = new HashSet<DayOfWeek> { DayOfWeek.Friday } }));
         s.Tasks.Add(Demo("\\", "Clean temp files", "powershell.exe", "-File C:\\Scripts\\clean.ps1", 1, false, 900, 0, 0, "", new TriggerModel { Kind = TriggerKind.Monthly, Start = d.AddHours(3) }));
-        s.Tasks.Add(Demo("\\", "Mount network drives", @"C:\Scripts\mount.cmd", "", 3, true, 6, 0, 0, "", new TriggerModel { Kind = TriggerKind.Logon, LogonUser = Who.MySid, Delay = "PT30S" }));
+        s.Tasks.Add(Demo("\\", "Mount network drives", @"C:\Scripts\mount.cmd", "", 3, true, 6, 0, 0, "", new TriggerModel { Kind = TriggerKind.Logon, User = Who.MySid, Delay = "PT30S" }));
         s.Tasks.Add(Demo("\\", "Check disk space", "powershell.exe", "-File C:\\Scripts\\disk.ps1", 3, true, 0.25, 0, 0.25, "", new TriggerModel { Start = d, Repeat = "PT30M" }));
         s.Tasks.Add(Demo("\\Microsoft\\Windows\\Defrag", "ScheduledDefrag", "%windir%\\system32\\defrag.exe", "-c -h -o", 3, true, 60, 0, 0, ""));
         return s;
@@ -227,17 +308,20 @@ static class Tests
             w.Width = 1000; Shot(w, "narrow" + x);
             w.SelectView("failed"); Shot(w, "failed" + x);
             var d = new TaskDoc(DemoData().Tasks[2].Xml); var tr = d.ReadTriggers();
-            tr.Add(new TriggerModel { Kind = TriggerKind.Monthly, Start = DateTime.Today.AddHours(9), LastDay = true }); tr.Add(new TriggerModel { Kind = TriggerKind.Logon, LogonUser = Who.MySid, Repeat = "PT1H" }); d.WriteTriggers(tr);
-            var e = new EditorWindow(d, "\\Updaters", "Update ffmpeg", "\\Updaters\\Update ffmpeg", new List<string> { "\\", "\\Updaters" }) { Height = 700 };
-            e.WindowStartupLocation = WindowStartupLocation.Manual; e.SizeToContent = SizeToContent.Height; e.MaxHeight = 4000; e.Show(); Shot(e, "editor" + x);
+            tr.Add(new TriggerModel { Kind = TriggerKind.Monthly, Start = DateTime.Today.AddHours(9), LastDay = true }); tr.Add(new TriggerModel { Kind = TriggerKind.Daily, Start = DateTime.Today.AddHours(8), Repeat = "PT45S", RepeatFor = "PT10H", Until = DateTime.Today.AddMonths(6) }); tr.Add(new TriggerModel { Kind = TriggerKind.Event, Source = "x" }); EventPreset.All[2].Apply(tr[3]);
+            tr.Add(new TriggerModel { Kind = TriggerKind.AfterTask, AfterPath = "\\Backups\\Back up documents" }); d.OnlyIdle = true; d.WriteTriggers(tr);
+            var e = new EditorWindow(d, "\\Updaters", "Update ffmpeg", "\\Updaters\\Update ffmpeg", new List<string> { "\\", "\\Updaters" }, new List<string> { "\\Backups\\Back up documents" }) { Quiet = true };
+            e.WindowStartupLocation = WindowStartupLocation.Manual; e.Show(); string p0, x0 = e.Collect(out p0);
+            Ok(System.Xml.Linq.XNode.DeepEquals(System.Xml.Linq.XDocument.Parse(d.Xml).Root.Element(d.Root.Name.Namespace + "Settings"), System.Xml.Linq.XDocument.Parse(x0).Root.Element(d.Root.Name.Namespace + "Settings")), "opening the editor changes no setting"); Shot(e, "editor" + x);
             Part((FrameworkElement)((DockPanel)e.Content).Children.OfType<ScrollViewer>().First().Content, "editor-all" + x);
             ComboBox cb = Find<ComboBox>(e).Last(); cb.IsDropDownOpen = true; Part((FrameworkElement)((System.Windows.Controls.Primitives.Popup)cb.Template.FindName("PART_Popup", cb)).Child, "list" + x); cb.IsDropDownOpen = false;
             DateBox db = Find<DateBox>(e).First(); Find<Button>(db).First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Part((FrameworkElement)((Grid)db.Content).Children.OfType<System.Windows.Controls.Primitives.Popup>().First().Child, "calendar" + x);
             string path, xml = e.Collect(out path); Eq(path, "\\Updaters\\Update ffmpeg", "editor path");
-            Eq(new TaskDoc(xml).ReadTriggers().Count, 3, "editor keeps triggers");
+            Eq(new TaskDoc(xml).ReadTriggers().Count, 5, "editor keeps triggers");
             var q = Dialogs.Create(null, "Delete \"Update ffmpeg\"?", "This can't be undone. Export first if you might want it back.", "Delete", "Danger"); q.Show(); Shot(q, "delete" + x);
             var m = new XmlWindow("\\Updaters\\Update ffmpeg", d.Xml); m.WindowStartupLocation = WindowStartupLocation.Manual; m.Show(); Shot(m, "xml" + x);
+            var cw = new ConnectWindow(); cw.WindowStartupLocation = WindowStartupLocation.Manual; cw.Show(); Shot(cw, "connect" + x); cw.Close();
             m.Close(); q.Close(); e.Close(); w.Close();
         }
     }

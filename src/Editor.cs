@@ -1,4 +1,4 @@
-// Clockwork - creating and editing a task, as a form or as raw XML.
+// Clockwork - creating and editing a task, as a form or as raw XML; connecting to another PC.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
 
@@ -22,7 +23,7 @@ namespace Clockwork
         /// <summary>A value that isn't on the list gets its own entry, so opening a task never changes it.</summary>
         public static ComboBox Box(string value, Func<string, string> name, Action<string> changed, params string[] pairs)
         {
-            var c = new ComboBox { MinWidth = 170 };
+            var c = new ComboBox { MinWidth = 190 };
             for (int i = 0; i < pairs.Length; i += 2) c.Items.Add(new Choice(pairs[i], pairs[i + 1]));
             Choice now = c.Items.Cast<Choice>().FirstOrDefault(x => x.Value == value);
             if (now == null) { now = new Choice(name(value), value); c.Items.Add(now); }
@@ -30,97 +31,171 @@ namespace Clockwork
             c.SelectionChanged += (s, e) => { if (c.SelectedItem != null) changed(((Choice)c.SelectedItem).Value); };
             return c;
         }
+
+        /// <summary>A drop-down you can also type in.</summary>
+        public static ComboBox Free(string text, IEnumerable<string> items, Action<string> changed)
+        {
+            var c = new ComboBox { IsEditable = true, MinWidth = 190, IsTextSearchEnabled = false, StaysOpenOnEdit = true };
+            foreach (string i in items) c.Items.Add(i);
+            c.Text = text;
+            string last = text;
+            c.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((s, e) => { if (c.Text == last) return; last = c.Text; changed(last); }));
+            return c;
+        }
     }
 
     public class EditorWindow : Window
     {
         public string SavedPath;
+        public bool Quiet;                      // tests: close without asking
         readonly TaskDoc doc;
-        readonly string oldPath;
+        readonly string oldPath, opened;
+        readonly List<string> tasks;
         readonly List<TriggerModel> triggers;
-        readonly StackPanel body = new StackPanel { Margin = new Thickness(24, 4, 20, 24) };
-        readonly StackPanel triggerList = new StackPanel();
+        readonly List<ActionModel> actions;
+        readonly HashSet<TriggerModel> open = new HashSet<TriggerModel>();
+        readonly StackPanel body = new StackPanel { Margin = new Thickness(8, 4, 20, 24) };
+        readonly StackPanel index = new StackPanel { Width = 148, Margin = new Thickness(12, 18, 0, 0) };
+        readonly StackPanel triggerList = new StackPanel(), actionList = new StackPanel();
+        readonly ScrollViewer scroll;
         readonly TextBox name = new TextBox { Tag = "What is this task called?" }, about = new TextBox { Tag = "Optional", TextWrapping = TextWrapping.Wrap, AcceptsReturn = true, MaxHeight = 110, Padding = new Thickness(8, 6, 8, 6) };
-        readonly TextBox command = new TextBox { Tag = "Program, script or file" }, args = new TextBox { Tag = "Optional" }, dir = new TextBox { Tag = "Optional" };
+        readonly TextBox quick = new TextBox { Tag = "Or type it: every 90 seconds, weekdays at 8:30, first Monday at 9" };
+        readonly TextBlock quickText = UI.Text("", 12, "Text2");
         readonly ComboBox folder = new ComboBox { IsEditable = true };
         readonly PasswordBox password = new PasswordBox { MinWidth = 220 };
+        readonly TextBox otherName = new TextBox { Tag = "User or group", Width = 220 };
         readonly TextBlock error = UI.Text("", 14, "Bad");
-        readonly HashSet<TextBox> badTimes = new HashSet<TextBox>();
-        FrameworkElement passwordRow;
+        readonly Dictionary<object, string> bad = new Dictionary<object, string>(), badTrigger = new Dictionary<object, string>();
+        FrameworkElement passwordRow, otherRow, otherLogonRow, idleRows, maintainRow;
+        bool other;
+        string otherLogon = "InteractiveToken";
         Button save;
 
-        public EditorWindow(TaskDoc d, string inFolder, string taskName, string path, List<string> folders)
+        public EditorWindow(TaskDoc d, string inFolder, string taskName, string path, List<string> folders, List<string> allTasks)
         {
-            doc = d; oldPath = path;
+            doc = d; oldPath = path; tasks = allTasks;
             triggers = d.ReadTriggers();
-            if (path == null && taskName == "") triggers.Add(new TriggerModel { Start = DateTime.Today.AddHours(9) });
+            actions = d.ReadActions();
+            if (path == null && taskName == "") triggers.Add(new TriggerModel());
             Title = path == null ? "New task" : "Edit " + taskName;
             Icon = UI.AppIcon();
-            Width = 720; Height = Math.Min(820, SystemParameters.WorkArea.Height - 40); MinWidth = 560; MinHeight = 420;
+            Width = Math.Min(900, SystemParameters.WorkArea.Width - 20); Height = Math.Min(860, SystemParameters.WorkArea.Height - 20); MinWidth = 720; MinHeight = 420;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             ShowInTaskbar = false;
             Theme.Attach(this);
+            scroll = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
 
             // ---- name
             name.Text = taskName; about.Text = d.Description;
             foreach (string f in folders) folder.Items.Add(f);
             folder.Text = inFolder;
-            Section("General");
-            Border c = Card();
-            var g = (StackPanel)c.Child;
+            StackPanel g = Section("General", true);
             g.Children.Add(Field("Name", name));
             g.Children.Add(Field("Folder", folder));
             g.Children.Add(Field("Description", about));
 
-            // ---- action
-            Section("Run");
-            g = (StackPanel)Card().Child;
-            if (d.Exec == null)
-                g.Children.Add(UI.Text(d.ActionCount == 0 ? "This task has no action. Use \"Edit as XML\" to add one."
-                    : "This task runs a built-in Windows component, so there is no program to choose. It stays as it is."));
-            else
-            {
-                command.Text = d.Command; args.Text = d.Arguments; dir.Text = d.WorkDir;
-                g.Children.Add(Field("Program", WithButton(command, "Browse", Browse)));
-                g.Children.Add(Field("Arguments", args));
-                g.Children.Add(Field("Start in", dir));
-                if (d.ActionCount > 1) g.Children.Add(Note("This task has " + d.ActionCount + " actions. The first program is shown; the others stay as they are."));
-            }
+            // ---- actions
+            Section("Run", false);
+            body.Children.Add(actionList);
+            Button step = UI.Button("Add a step", null, () => { actions.Add(new ActionModel(null)); ShowActions(); }, "iPlus");
+            step.HorizontalAlignment = HorizontalAlignment.Left;
+            step.ToolTip = "Steps run one after another";
+            body.Children.Add(step);
+            ShowActions();
 
             // ---- triggers
-            Section("When");
+            Section("When", false);
             body.Children.Add(triggerList);
-            Button add = UI.Button("Add a trigger", null, () => { triggers.Add(new TriggerModel { Start = DateTime.Today.AddHours(9) }); ShowTriggers(); }, "iPlus");
-            add.HorizontalAlignment = HorizontalAlignment.Left;
-            body.Children.Add(add);
+            Button add = UI.Button("Add a trigger", null, () => { triggers.Add(new TriggerModel()); ShowTriggers(); }, "iPlus");
+            var line = new DockPanel();
+            DockPanel.SetDock(add, Dock.Left);
+            quick.Margin = new Thickness(8, 0, 0, 0);
+            line.Children.Add(add); line.Children.Add(quick);
+            body.Children.Add(line);
+            quickText.Margin = new Thickness(0, 6, 0, 0);
+            quickText.Visibility = Visibility.Collapsed;
+            body.Children.Add(quickText);
+            quick.TextChanged += (s, e) =>
+            {
+                TriggerModel t = Quick.Parse(quick.Text);
+                quickText.Visibility = quick.Text.Trim() == "" ? Visibility.Collapsed : Visibility.Visible;
+                quickText.Text = t == null ? "Keep typing. Other examples: every 15 minutes from 8:00 for 10 hours, last day of the month at 18:00, when I unlock, on startup."
+                    : t.Problem() ?? t.Describe() + ". Press Enter to add it.";
+            };
+            quick.PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key != Key.Enter || quick.Text.Trim() == "") return;
+                e.Handled = true;                       // Enter here must not save the task
+                TriggerModel t = Quick.Parse(quick.Text);
+                if (t == null || t.Problem() != null) return;
+                triggers.Add(t);
+                quick.Clear();
+                ShowTriggers();
+            };
             ShowTriggers();
 
             // ---- account
-            Section("Account");
-            g = (StackPanel)Card().Child;
-            var modes = new List<string> { "Me, while I'm signed in", "me", "Me, even when signed out", "s4u", "Me, even when signed out (with password)", "password", "Windows (SYSTEM account)", "system" };
+            g = Section("Account", true);
             g.Children.Add(Row("Run as", "Without a password, a task that runs while you're signed out can't use network shares.",
-                Choice.Box(d.Account, v => d.GroupId != "" ? "Members of " + Who.Short(d.GroupId) : d.UserId == "" ? "As it is now" : Who.Short(d.UserId),
-                    v => { d.Account = v; ShowPassword(); }, modes.ToArray())));
+                Choice.Box(d.Account, v => d.GroupId != "" ? "Members of " + Who.Short(d.GroupId) : d.UserId == "" ? "As it is now" : Who.Short(d.UserId), v =>
+                {
+                    other = v == "other";
+                    if (!other) d.Account = v;
+                    ShowAccount();
+                }, "Me, while I'm signed in", "me", "Me, even when signed out", "s4u", "Me, even when signed out (with password)", "password",
+                "Windows (SYSTEM account)", "system", "Local Service", "localservice", "Network Service", "networkservice", "Another user or group", "other")));
+            otherRow = Row("Account name", "For example Anna, Administrators or DOMAIN\\Anna", otherName);
+            otherLogonRow = Row("Run it", "Groups always run while a member is signed in.", Choice.Box(otherLogon, v => v, v => { otherLogon = v; ShowAccount(); },
+                "While they're signed in", "InteractiveToken", "Even when signed out", "S4U", "Even when signed out (with password)", "Password"));
             passwordRow = Row("Windows password", "Handed to Windows for this task. Clockwork doesn't keep it.", password);
-            g.Children.Add(passwordRow);
+            g.Children.Add(otherRow); g.Children.Add(otherLogonRow); g.Children.Add(passwordRow);
             g.Children.Add(Switch("Run as administrator", "Skips the permission prompt each time it runs.", d.Highest, v => d.Highest = v));
-            ShowPassword();
+            ShowAccount();
+
+            // ---- conditions
+            g = Section("Conditions", true);
+            g.Children.Add(Switch("Wake the PC to run", null, d.Wake, v => d.Wake = v));
+            g.Children.Add(Switch("Start only while plugged in", null, d.OnlyPluggedIn, v => d.OnlyPluggedIn = v));
+            g.Children.Add(Switch("Stop when unplugged", "Also ends it if the PC switches to battery while it runs.", d.StopOnBattery, v => d.StopOnBattery = v));
+            var nets = new List<string> { "Not needed", "no", "Any network", "" };
+            foreach (KeyValuePair<string, string> n in Engine.Networks()) { nets.Add(n.Value); nets.Add(n.Key + "|" + n.Value); }
+            g.Children.Add(Row("Network connection", "Pick one of your networks to run only at home or only at work.",
+                Choice.Box(d.NeedNetwork ? d.Network : "no", v => v.Substring(v.IndexOf('|') + 1), v => { d.NeedNetwork = v != "no"; d.Network = v == "no" ? "" : v; }, nets.ToArray())));
+            g.Children.Add(Switch("Run only while the PC is idle", "Good for heavy jobs you don't want to notice.", d.OnlyIdle, v => { d.OnlyIdle = v; ShowIdle(); }));
+            var idle = new StackPanel { Margin = new Thickness(20, 0, 0, 0) };
+            idle.Children.Add(Row("Idle for at least", null, Length(d.IdleFor, bad, v => d.IdleFor = v, null, "PT30S", "PT1M", "PT5M", "PT10M", "PT30M", "PT1H")));
+            idle.Children.Add(Row("Wait for that up to", null, Length(d.IdleWait, bad, v => d.IdleWait = v, null, "PT0S", "PT30M", "PT1H", "PT4H", "P1D")));
+            idle.Children.Add(Switch("Stop when you're back", null, d.IdleStop, v => d.IdleStop = v));
+            idle.Children.Add(Switch("Start again when idle again", null, d.IdleRestart, v => d.IdleRestart = v));
+            idleRows = idle;
+            g.Children.Add(idle);
+            ShowIdle();
 
             // ---- rules
-            Section("Rules");
-            g = (StackPanel)Card().Child;
+            g = Section("Rules", true);
             g.Children.Add(Switch("Catch up after a missed start", "Runs as soon as it can if the PC was off.", d.CatchUp, v => d.CatchUp = v));
-            g.Children.Add(Switch("Wake the PC to run", null, d.Wake, v => d.Wake = v));
-            g.Children.Add(Switch("Only while plugged in", null, d.OnlyPluggedIn, v => d.OnlyPluggedIn = v));
-            g.Children.Add(Switch("Only with a network connection", null, d.NeedNetwork, v => d.NeedNetwork = v));
-            g.Children.Add(Row("Stop it if it runs longer than", null, Choice.Box(d.TimeLimit, Fmt.Duration, v => d.TimeLimit = v,
-                "Never stop it", "PT0S", "15 minutes", "PT15M", "1 hour", "PT1H", "4 hours", "PT4H", "12 hours", "PT12H", "1 day", "P1D", "3 days", "PT72H")));
+            g.Children.Add(Row("Stop it if it runs longer than", null, Length(d.TimeLimit, bad, v => d.TimeLimit = v, "Never stop it|PT0S", "PT30S", "PT5M", "PT15M", "PT1H", "PT4H", "PT12H", "P1D", "P3D")));
             g.Children.Add(Row("If it's already running", null, Choice.Box(d.Overlap, v => v, v => d.Overlap = v,
                 "Skip the new run", "IgnoreNew", "Run after it finishes", "Queue", "Run both", "Parallel", "Stop the old one", "StopExisting")));
-            g.Children.Add(Row("If it can't start", null, Choice.Box(d.Retry, v => Fmt.Plural(int.Parse(v.Split('|')[1]), "retry").Replace("retrys", "retries") + ", every " + Fmt.Every(v.Split('|')[0]), v => d.Retry = v,
-                "Don't retry", "", "Retry 3 times, every minute", "PT1M|3", "Retry 3 times, every 5 minutes", "PT5M|3", "Retry 3 times, every 15 minutes", "PT15M|3", "Retry 3 times, every hour", "PT1H|3")));
+            Retry(g);
+            g.Children.Add(Switch("Can be started by hand", null, d.AllowManual, v => d.AllowManual = v));
+            g.Children.Add(Switch("Force it to stop", "If the program ignores a polite request to close.", d.AllowKill, v => d.AllowKill = v));
+
+            // ---- advanced
+            g = Section("Advanced", true);
+            g.Children.Add(Row("Priority", "Windows runs tasks below normal priority unless you raise it. Normal can make backups and conversions faster.",
+                Choice.Box(d.Priority, v => "Level " + v, v => d.Priority = v, "Lowest", "10", "Below normal (default)", "7", "Normal", "5", "Above normal", "3", "High", "1", "Realtime (can freeze the PC)", "0")));
+            g.Children.Add(Row("Delete the task after it expires", "Needs a trigger with an expiry date.", Length(d.DeleteAfter, bad, v => d.DeleteAfter = v, "Keep it", "PT0S", "P1D", "P7D", "P30D", "P90D")));
+            g.Children.Add(Row("Part of automatic maintenance", "Windows picks a quiet moment by itself, usually at night, along with its own upkeep.",
+                Length(d.MaintainEvery, bad, v => { d.MaintainEvery = v; ShowMaintain(); }, "No", "P1D", "P7D", "P14D", "P30D")));
+            maintainRow = Row("Run it anyway after", "Longer than the interval above. Then Windows stops waiting for a quiet moment.", Length(d.MaintainBy, bad, v => { if (d.MaintainEvery != "") d.MaintainBy = v; }, "Never", "P2D", "P14D", "P30D", "P60D"));
+            g.Children.Add(maintainRow);
+            ShowMaintain();
+            g.Children.Add(Switch("Forget it at the next restart", "For temporary tasks: Windows drops the task when it shuts down.", d.Volatile, v => d.Volatile = v));
             g.Children.Add(Switch("Hide in Windows Task Scheduler", null, d.Hidden, v => d.Hidden = v));
+            g.Children.Add(Switch("Not in RemoteApp sessions", null, d.NotInRemoteApp, v => d.NotInRemoteApp = v));
+            g.Children.Add(Row("Compatible with", "Only matters when you export the task to an older PC.", Choice.Box(d.Version, v => "Version " + v, v => d.Version = v,
+                "Windows XP", "1.1", "Windows Vista", "1.2", "Windows 7", "1.3", "Windows 8", "1.4", "Windows 10 and 11", "1.6")));
 
             // ---- frame
             var root = new DockPanel();
@@ -131,22 +206,35 @@ namespace Clockwork
             save.IsDefault = true; save.MinWidth = 100; save.Margin = new Thickness(16, 0, 0, 0);
             DockPanel.SetDock(cancel, Dock.Right); DockPanel.SetDock(save, Dock.Right);
             foot.Children.Add(cancel); foot.Children.Add(save); foot.Children.Add(error);
-            var line = new Border { Child = foot, BorderThickness = new Thickness(0, 1, 0, 0) };
-            line.SetResourceReference(Border.BorderBrushProperty, "Stroke");
-            DockPanel.SetDock(line, Dock.Bottom);
-            root.Children.Add(line);
-            root.Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
+            var rule = new Border { Child = foot, BorderThickness = new Thickness(0, 1, 0, 0) };
+            rule.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+            DockPanel.SetDock(rule, Dock.Bottom); DockPanel.SetDock(index, Dock.Left);
+            root.Children.Add(rule); root.Children.Add(index); root.Children.Add(scroll);
             Content = root;
+            opened = State();
             Loaded += (s, e) => { if (name.Text == "") name.Focus(); };
+            Closing += (s, e) =>
+            {
+                if (SavedPath == null && !Quiet && State() != opened) e.Cancel = !Dialogs.Ask(this, "Discard your changes?", "This task hasn't been saved.", "Discard", true);
+            };
         }
+
+        string State() { string p; return Collect(out p) + p + other + otherName.Text; }
 
         // ---- building blocks
 
-        void Section(string s)
+        StackPanel Section(string s, bool card)
         {
             TextBlock t = UI.Text(s, 14, "Text", true);
             t.Margin = new Thickness(0, 18, 0, 8);
             body.Children.Add(t);
+            Button b = UI.Button(s, "Ghost", () => scroll.ScrollToVerticalOffset(t.TranslatePoint(new Point(0, -14), body).Y));
+            b.HorizontalContentAlignment = HorizontalAlignment.Left; b.Padding = new Thickness(12, 0, 12, 0);
+            index.Children.Add(b);
+            if (!card) return null;
+            Border c = NewCard();
+            body.Children.Add(c);
+            return (StackPanel)c.Child;
         }
 
         static Border NewCard()
@@ -156,7 +244,6 @@ namespace Clockwork
             b.SetResourceReference(Border.BorderBrushProperty, "ControlStroke");
             return b;
         }
-        Border Card() { Border b = NewCard(); body.Children.Add(b); return b; }
 
         static Grid Field(string label, UIElement field)
         {
@@ -205,13 +292,108 @@ namespace Clockwork
 
         static TextBlock Note(string s) { TextBlock t = UI.Text(s, 12, "Text2"); t.Margin = new Thickness(0, 6, 0, 6); return t; }
 
-        void ShowPassword()
+        const string LengthHelp = "Type any length, down to the second: 90 seconds, 1h 30m, 1:30:00.";
+
+        /// <summary>Any length of time: pick a common one or type it. none: what "" is called ("text|value" when it isn't ""), null = required.</summary>
+        static ComboBox Length(string value, Dictionary<object, string> errors, Action<string> changed, string none, params string[] presets)
         {
+            string noneText = none == null ? null : none.Split('|')[0], noneValue = none != null && none.Contains("|") ? none.Split('|')[1] : "";
+            Func<string, string> show = v => none != null && v == noneValue ? noneText : Fmt.Duration(v);
+            var items = presets.Select(show).ToList();
+            if (none != null) items.Insert(0, noneText);
+            ComboBox c = null;
+            c = Choice.Free(show(value), items, text =>
+            {
+                string iso;
+                errors.Remove(c);
+                if (none != null && text.Trim().Equals(noneText, StringComparison.OrdinalIgnoreCase)) changed(noneValue);
+                else if (Fmt.TryDuration(text, out iso)) changed(iso);
+                else { errors[c] = "\"" + text.Trim() + "\" isn't a length of time. Try something like 90 seconds or 1h 30m."; changed(null); }
+            });
+            c.ToolTip = LengthHelp;
+            c.LostKeyboardFocus += (s, e) => { string iso; if (!c.IsKeyboardFocusWithin && Fmt.TryDuration(c.Text, out iso)) c.Text = show(iso); };
+            return c;
+        }
+
+        void Retry(StackPanel g)
+        {
+            string[] p = doc.Retry == "" ? new[] { "", "3" } : doc.Retry.Split('|');
+            var times = new TextBox { Text = p[1], Width = 56, ToolTip = "How many times" };
+            var often = new StackPanel { Orientation = Orientation.Horizontal };
+            string every = p[0];
+            Action set = () =>
+            {
+                int n;
+                TimeSpan? t = Fmt.Span(every);
+                often.Visibility = every == "" ? Visibility.Hidden : Visibility.Visible;
+                bad.Remove(times);
+                if (every == "") { doc.Retry = ""; return; }
+                if (!int.TryParse(times.Text.Trim(), out n) || n < 1 || n > 999) bad[times] = "Retry between 1 and 999 times.";
+                else if (t == null) return;
+                else if (t.Value.TotalMinutes < 1 || t.Value.TotalDays > 31) bad[times] = "Windows can retry after 1 minute at the soonest and 31 days at the latest.";
+                else doc.Retry = every + "|" + n;
+            };
+            often.Children.Add(times);
+            TextBlock x = UI.Text("times, every"); x.Margin = new Thickness(8, 0, 8, 0);
+            often.Children.Add(x);
+            var both = new StackPanel { Orientation = Orientation.Horizontal };
+            both.Children.Add(often);
+            both.Children.Add(Length(every, bad, v => { if (v != null) { every = v; set(); } }, "Don't retry", "PT1M", "PT5M", "PT15M", "PT1H"));
+            times.TextChanged += (s, e) => set();
+            often.Visibility = every == "" ? Visibility.Hidden : Visibility.Visible;
+            g.Children.Add(Row("If it can't start, retry", null, both));
+        }
+
+        void ShowAccount()
+        {
+            otherRow.Visibility = otherLogonRow.Visibility = other ? Visibility.Visible : Visibility.Collapsed;
             passwordRow.Visibility = NeedsPassword ? Visibility.Visible : Visibility.Collapsed;
         }
-        bool NeedsPassword { get { return doc.LogonType == "Password"; } }
+        bool NeedsPassword { get { return other ? otherLogon == "Password" : doc.LogonType == "Password"; } }
+        void ShowIdle() { idleRows.Visibility = doc.OnlyIdle || triggers.Any(t => t.Kind == TriggerKind.Idle) ? Visibility.Visible : Visibility.Collapsed; }
+        void ShowMaintain() { if (maintainRow != null) maintainRow.Visibility = doc.MaintainEvery == "" ? Visibility.Collapsed : Visibility.Visible; }
 
-        void Browse()
+        // ---- actions
+
+        void ShowActions()
+        {
+            actionList.Children.Clear();
+            for (int i = 0; i < actions.Count; i++) actionList.Children.Add(ActionCard(actions[i], i));
+            if (actions.Count == 0) actionList.Children.Add(Note("Nothing to run yet."));
+        }
+
+        Border ActionCard(ActionModel a, int i)
+        {
+            Border card = NewCard();
+            card.Margin = new Thickness(0, 0, 0, 8);
+            var p = (StackPanel)card.Child;
+            if (actions.Count > 1)
+            {
+                var top = new DockPanel();
+                Button del = UI.Button("", "Ghost", () => { actions.Remove(a); ShowActions(); }, "iTrash"), up = UI.Button("", "Ghost", () => Swap(i, i - 1), "iUp"), down = UI.Button("", "Ghost", () => Swap(i, i + 1), "iDown");
+                del.ToolTip = "Remove this step"; up.ToolTip = "Move up"; down.ToolTip = "Move down";
+                up.IsEnabled = i > 0; down.IsEnabled = i < actions.Count - 1;
+                foreach (Button b in new[] { del, down, up }) { DockPanel.SetDock(b, Dock.Right); top.Children.Add(b); }
+                top.Children.Add(UI.Text("Step " + (i + 1), 12, "Text2"));
+                p.Children.Add(top);
+            }
+            if (!a.IsProgram) { p.Children.Add(UI.Text(a.Describe())); p.Children.Add(Note("Clockwork keeps this step as it is.")); return card; }
+            var command = new TextBox { Tag = "Program, script or file", Text = a.Command };
+            var args = new TextBox { Tag = "Optional", Text = a.Arguments };
+            var dir = new TextBox { Tag = "Optional", Text = a.Dir };
+            command.TextChanged += (s, e) => a.Command = command.Text;
+            args.TextChanged += (s, e) => a.Arguments = args.Text;
+            dir.TextChanged += (s, e) => a.Dir = dir.Text;
+            p.Children.Add(Field("Program", Engine.Server != null ? (UIElement)command : WithButton(command, "Browse", () => Browse(command, args))));
+            p.Children.Add(Field("Arguments", args));
+            p.Children.Add(Field("Start in", dir));
+            p.Children.Add(Switch("No console window", "For scripts and command-line tools: nothing flashes on screen. Windows then reports every run as succeeded, even if the program fails.", a.Quiet, v => a.Quiet = v));
+            return card;
+        }
+
+        void Swap(int a, int b) { ActionModel x = actions[a]; actions[a] = actions[b]; actions[b] = x; ShowActions(); }
+
+        void Browse(TextBox command, TextBox args)
         {
             var d = new OpenFileDialog { Filter = "Programs and scripts|*.exe;*.bat;*.cmd;*.ps1;*.vbs;*.py;*.com|All files|*.*" };
             if (d.ShowDialog(this) != true) return;
@@ -230,9 +412,10 @@ namespace Clockwork
         void ShowTriggers()
         {
             triggerList.Children.Clear();
-            badTimes.Clear();
+            badTrigger.Clear();
             if (triggers.Count == 0) triggerList.Children.Add(Note("No triggers: the task runs only when you start it."));
             foreach (TriggerModel t in triggers) triggerList.Children.Add(TriggerCard(t));
+            if (idleRows != null) ShowIdle();
         }
 
         Border TriggerCard(TriggerModel t)
@@ -240,13 +423,23 @@ namespace Clockwork
             Border card = NewCard();
             card.Margin = new Thickness(0, 0, 0, 8);
             var p = (StackPanel)card.Child;
-            var sum = UI.Text(t.Describe(), 12, "Text2");
-            Action changed = () => { sum.Text = t.Problem() ?? t.Describe(); };
+            TextBlock sum = UI.Text(""), next = UI.Text("", 12, "Text2");
+            var mine = new Dictionary<object, string>();
+            Action changed = () =>
+            {
+                foreach (object k in badTrigger.Keys.Where(k => k is KeyValuePair<Border, object> && ((KeyValuePair<Border, object>)k).Key == card).ToList()) badTrigger.Remove(k);
+                foreach (KeyValuePair<object, string> b in mine) badTrigger[new KeyValuePair<Border, object>(card, b.Key)] = b.Value;
+                string wrong = mine.Values.FirstOrDefault() ?? t.Problem();
+                sum.Text = wrong ?? t.Describe();
+                sum.SetResourceReference(TextBlock.ForegroundProperty, wrong == null ? "Text" : "Bad");
+                next.Text = wrong != null ? "" : Preview(t);
+                next.Visibility = next.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+            };
 
             var top = new DockPanel { Margin = new Thickness(0, 6, 0, 6) };
             Button del = UI.Button("", "Ghost", () => { triggers.Remove(t); ShowTriggers(); }, "iTrash");
-            del.ToolTip = "Remove this trigger"; del.Margin = new Thickness(8, 0, -8, 0);
-            var on = new CheckBox { Style = UI.Res<Style>("Switch"), IsChecked = t.Enabled, ToolTip = "Turn this trigger on or off" };
+            del.ToolTip = "Remove this trigger"; del.Margin = new Thickness(8, 0, -8, 0); del.VerticalAlignment = VerticalAlignment.Top;
+            var on = new CheckBox { Style = UI.Res<Style>("Switch"), IsChecked = t.Enabled, ToolTip = "Turn this trigger on or off", VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 6, 0, 0) };
             on.Click += (s, e) => { t.Enabled = on.IsChecked == true; changed(); };
             DockPanel.SetDock(del, Dock.Right); DockPanel.SetDock(on, Dock.Right);
             top.Children.Add(del); top.Children.Add(on);
@@ -254,93 +447,247 @@ namespace Clockwork
             if (t.Kind == TriggerKind.Other)
             {
                 top.Children.Add(UI.Text(t.Describe()));
-                p.Children.Add(Note("Clockwork can't change this kind of trigger here. Use \"Edit as XML\" for its details."));
+                p.Children.Add(Note("Clockwork keeps this trigger as it is. Use \"Edit as XML\" for its details."));
                 return card;
             }
 
+            // ---- what kind, and the time
             var w = new WrapPanel();
             top.Children.Add(w);
-            ComboBox kind = Choice.Box(t.Kind.ToString(), v => v, v => { t.Kind = (TriggerKind)Enum.Parse(typeof(TriggerKind), v); if (v == "Logon") t.LogonUser = Who.MySid; ShowTriggers(); },
-                "Once", "Once", "Daily", "Daily", "Weekly", "Weekly", "Monthly", "Monthly", "At sign-in", "Logon", "When Windows starts", "Startup");
-            kind.Margin = new Thickness(0, 0, 8, 0);
-            w.Children.Add(kind);
-            bool timed = t.Kind != TriggerKind.Logon && t.Kind != TriggerKind.Startup;
-            if (timed)
+            ComboBox kind = Choice.Box(t.Kind.ToString(), v => v, v =>
             {
-                var date = new DateBox { Date = t.Start, Margin = new Thickness(0, 0, 8, 0) };
+                t.Kind = (TriggerKind)Enum.Parse(typeof(TriggerKind), v);
+                if (t.HasUser && t.User == "") t.User = Who.MyId;
+                if (t.Kind == TriggerKind.Event && t.Source == "" && t.Query == "" && t.EventIds == "") EventPreset.All[0].Apply(t);
+                ShowTriggers();
+            }, "Once", "Once", "Daily", "Daily", "Weekly", "Weekly", "Monthly, by date", "Monthly", "Monthly, by weekday", "MonthlyDow", "At sign-in", "Logon", "When Windows starts", "Startup",
+                "Lock, unlock, connect", "Session", "When the PC is idle", "Idle", "After another task", "AfterTask", "On a Windows event", "Event", "When created or changed", "Created");
+            kind.MaxDropDownHeight = 440; kind.Margin = new Thickness(0, 0, 8, 0);
+            w.Children.Add(kind);
+            if (t.Timed)
+            {
+                DateBox date = Date(t.Start, v => { t.Start = v + t.Start.TimeOfDay; changed(); });
                 date.ToolTip = t.Kind == TriggerKind.Once ? "The day it runs" : "The first day";
-                date.Changed += () => { t.Start = date.Date + t.Start.TimeOfDay; changed(); };
-                var time = new TextBox { Text = Fmt.Time(t.Start), Width = 84, ToolTip = "Time" };
-                time.TextChanged += (s, e) =>
-                {
-                    TimeSpan v;
-                    if (Fmt.TryTime(time.Text, out v)) { t.Start = t.Start.Date + v; badTimes.Remove(time); changed(); }
-                    else { badTimes.Add(time); sum.Text = "Enter a time, for example " + Fmt.Time(DateTime.Today.AddHours(18.5)) + "."; }
-                };
-                time.LostFocus += (s, e) => { if (!badTimes.Contains(time)) time.Text = Fmt.Time(t.Start); };
-                w.Children.Add(date); w.Children.Add(time);
+                w.Children.Add(date);
+                w.Children.Add(Clock(t.Start.TimeOfDay, mine, changed, v => t.Start = t.Start.Date + v));
             }
 
+            // ---- details of each kind
             if (t.Kind == TriggerKind.Daily || t.Kind == TriggerKind.Weekly)
             {
-                string u = t.Kind == TriggerKind.Daily ? "day" : "week";
-                var o = new List<string>();
-                foreach (int n in new[] { 1, 2, 3, 4, 5, 6, 7, 10, 14, 30 }) { o.Add(n == 1 ? "Every " + u : "Every " + n + " " + u + "s"); o.Add(n.ToString()); }
-                p.Children.Add(Row("Repeat", null, Choice.Box(t.Interval.ToString(), v => "Every " + v + " " + u + "s", v => { t.Interval = int.Parse(v); changed(); }, o.ToArray())));
-            }
-            if (t.Kind == TriggerKind.Weekly)
-            {
-                var days = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
-                foreach (DayOfWeek d in Fmt.Week()) { DayOfWeek day = d; days.Children.Add(Chip(Fmt.DayName(d), t.Days.Contains(d), v => { if (v) t.Days.Add(day); else t.Days.Remove(day); changed(); })); }
-                p.Children.Add(days);
+                var n = new TextBox { Text = t.Interval.ToString(), Width = 64 };
+                n.TextChanged += (s, e) => { int v; mine.Remove(n); if (int.TryParse(n.Text.Trim(), out v) && v > 0) t.Interval = v; else mine[n] = "Enter a whole number of " + (t.Kind == TriggerKind.Daily ? "days." : "weeks."); changed(); };
+                var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 6) };
+                TextBlock a = UI.Text("Every"), b = UI.Text(t.Kind == TriggerKind.Daily ? "day(s)" : "week(s) on");
+                a.Margin = new Thickness(0, 0, 8, 0); b.Margin = new Thickness(8, 0, 0, 0);
+                line.Children.Add(a); line.Children.Add(n); line.Children.Add(b);
+                p.Children.Add(line);
             }
             if (t.Kind == TriggerKind.Monthly)
             {
                 var md = t.MonthDays.Select(d => d.ToString()).ToList();
                 if (t.LastDay) md.Add("last");
-                var box = new TextBox { Text = string.Join(", ", md.ToArray()), Width = 170 };
+                var box = new TextBox { Text = string.Join(", ", md.ToArray()), Width = 190 };
                 box.TextChanged += (s, e) =>
                 {
                     string[] parts = Regex.Split(box.Text.Trim().ToLowerInvariant(), "[ ,;]+").Where(x => x != "").ToArray();
                     int n;
-                    t.MonthDays = new SortedSet<int>(parts.Where(x => int.TryParse(x, out n) && n >= 1 && n <= 31).Select(int.Parse));
-                    t.LastDay = parts.Contains("last");
-                    bool ok = parts.All(x => x == "last" || (int.TryParse(x, out n) && n >= 1 && n <= 31));
-                    if (ok) { badTimes.Remove(box); changed(); } else { badTimes.Add(box); sum.Text = "Use days from 1 to 31, or \"last\"."; }
+                    mine.Remove(box);
+                    if (parts.All(x => x == "last" || (int.TryParse(x, out n) && n >= 1 && n <= 31)))
+                    {
+                        t.LastDay = parts.Contains("last");
+                        t.MonthDays = new SortedSet<int>(parts.Where(x => x != "last").Select(int.Parse));
+                    }
+                    else mine[box] = "Use days from 1 to 31, or \"last\".";
+                    changed();
                 };
                 p.Children.Add(Row("Days of the month", "For example 1, 15, last", box));
-                var months = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
-                for (int m = 1; m <= 12; m++) { int mo = m; months.Children.Add(Chip(Fmt.MonthName(m), t.Months.Contains(m), v => { if (v) t.Months.Add(mo); else t.Months.Remove(mo); changed(); })); }
-                p.Children.Add(months);
             }
-            if (t.Kind == TriggerKind.Logon)
+            if (t.Kind == TriggerKind.MonthlyDow)
+                p.Children.Add(Chips(Enumerable.Range(1, 5), x => TriggerModel.WeekName(x), t.Weeks, changed));
+            if (t.Kind == TriggerKind.Weekly || t.Kind == TriggerKind.MonthlyDow) p.Children.Add(Chips(Fmt.Week(), x => Fmt.DayName(x), t.Days, changed));
+            if (t.Kind == TriggerKind.Monthly || t.Kind == TriggerKind.MonthlyDow) p.Children.Add(Chips(Enumerable.Range(1, 12), x => Fmt.MonthName(x), t.Months, changed));
+
+            if (t.Kind == TriggerKind.Session)
+                p.Children.Add(Row("What happens", null, Choice.Box(t.State, v => v, v => { t.State = v; changed(); }, "PC is unlocked", "SessionUnlock", "PC is locked", "SessionLock",
+                    "Remote desktop connects", "RemoteConnect", "Remote desktop disconnects", "RemoteDisconnect", "Switched to this screen", "ConsoleConnect", "Switched away from this screen", "ConsoleDisconnect")));
+            if (t.HasUser)
+                p.Children.Add(Row("Who", null, Choice.Box(t.User != "" && Who.IsMe(t.User) ? Who.MyId : t.User, Who.Short, v => { t.User = v; changed(); }, "Me", Who.MyId, "Anyone", "")));
+            if (t.Kind == TriggerKind.AfterTask)
             {
-                p.Children.Add(Row("Who signs in", null, Choice.Box(t.LogonUser != "" && Who.IsMe(t.LogonUser) ? Who.MySid : t.LogonUser, Who.Short, v => { t.LogonUser = v; changed(); }, "Me", Who.MySid, "Anyone", "")));
+                ComboBox after = Choice.Free(t.AfterPath, tasks.Where(x => x != oldPath), v => { v = v.Trim(); t.AfterPath = v == "" || v.StartsWith("\\") ? v : "\\" + v; changed(); });
+                after.MinWidth = 340;
+                p.Children.Add(Row("Task", null, after));
+                p.Children.Add(Row("Run when it", null, Choice.Box(t.AfterResult, v => v, v => { t.AfterResult = v; changed(); }, "succeeds", "ok", "fails (exit code isn't 0)", "bad", "finishes, either way", "any")));
+                p.Children.Add(Note("This relies on Windows' task history, which Clockwork turns on when you save."));
             }
-            if (!timed)
-                p.Children.Add(Row("Wait first", null, Choice.Box(t.Delay, Fmt.Duration, v => { t.Delay = v; changed(); },
-                    "No delay", "", "30 seconds", "PT30S", "1 minute", "PT1M", "5 minutes", "PT5M", "15 minutes", "PT15M", "30 minutes", "PT30M", "1 hour", "PT1H")));
+            if (t.Kind == TriggerKind.Event) EventRows(t, p, mine, changed);
+            if (t.Kind == TriggerKind.Idle) p.Children.Add(Note("How long the PC must be idle is under Conditions."));
 
-            ComboBox span = Choice.Box(t.RepeatFor, v => "for " + Fmt.Duration(v), v => { t.RepeatFor = v; changed(); },
-                "without end", "", "for 1 hour", "PT1H", "for 8 hours", "PT8H", "for 12 hours", "PT12H", "for 1 day", "P1D");
-            span.MinWidth = 130; span.Margin = new Thickness(8, 0, 0, 0);
-            span.Visibility = t.Repeat == "" ? Visibility.Collapsed : Visibility.Visible;
-            ComboBox rep = Choice.Box(t.Repeat, v => "Every " + Fmt.Every(v), v => { t.Repeat = v; span.Visibility = v == "" ? Visibility.Collapsed : Visibility.Visible; changed(); },
-                "No", "", "Every minute", "PT1M", "Every 5 minutes", "PT5M", "Every 10 minutes", "PT10M", "Every 15 minutes", "PT15M", "Every 30 minutes", "PT30M", "Every hour", "PT1H", "Every 2 hours", "PT2H", "Every 6 hours", "PT6H", "Every 12 hours", "PT12H");
-            var both = new StackPanel { Orientation = Orientation.Horizontal };
-            both.Children.Add(rep); both.Children.Add(span);
-            p.Children.Add(Row("Then run again", null, both));
+            // ---- repeating
+            if (t.Kind != TriggerKind.Idle)
+            {
+                ComboBox span = Length(t.RepeatFor, mine, v => { if (v != null) t.RepeatFor = v; changed(); }, "without end", "PT5M", "PT1H", "PT8H", "PT12H", "P1D");
+                span.MinWidth = 150;
+                TextBlock x = UI.Text("for"); x.Margin = new Thickness(8, 0, 8, 0);
+                Action show = () => { x.Visibility = span.Visibility = t.Repeat == "" ? Visibility.Collapsed : Visibility.Visible; };
+                ComboBox rep = Length(t.Repeat, mine, v => { if (v != null) t.Repeat = v; show(); changed(); }, "Don't repeat", "PT5S", "PT10S", "PT15S", "PT30S", "PT1M", "PT5M", "PT15M", "PT30M", "PT1H", "PT12H");
+                rep.MinWidth = 150;
+                show();
+                var both = new StackPanel { Orientation = Orientation.Horizontal };
+                both.Children.Add(rep); both.Children.Add(x); both.Children.Add(span);
+                p.Children.Add(Row("Repeat every", "Type any interval from 2 seconds to 31 days, like 45s or 1h 30m.", both));
+            }
 
-            sum.Margin = new Thickness(0, 4, 0, 6);
-            p.Children.Add(sum);
+            // ---- more
+            var more = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
+            bool any = t.RandomDelay != "" || t.Delay != "" || t.Limit != "" || t.From != null || t.Until != null || t.Utc || t.StopAtEnd;
+            if (any) open.Add(t);
+            more.Visibility = open.Contains(t) ? Visibility.Visible : Visibility.Collapsed;
+            Button toggle = UI.Button("More options", "Ghost", () => { }, more.Visibility == Visibility.Visible ? "iUp" : "iDown");
+            toggle.HorizontalAlignment = HorizontalAlignment.Left; toggle.Margin = new Thickness(-8, 0, 0, 0);
+            toggle.Click += (s, e) =>
+            {
+                bool now = !open.Contains(t);
+                if (now) open.Add(t); else open.Remove(t);
+                more.Visibility = now ? Visibility.Visible : Visibility.Collapsed;
+                ((System.Windows.Shapes.Path)((StackPanel)toggle.Content).Children[0]).Data = UI.Res<Geometry>(now ? "iUp" : "iDown");
+            };
+            p.Children.Add(toggle); p.Children.Add(more);
+            if (t.HasDelay) more.Children.Add(Row("Wait first", null, Length(t.Delay, mine, v => { if (v != null) t.Delay = v; changed(); }, "No", "PT5S", "PT30S", "PT1M", "PT5M", "PT15M")));
+            if (t.Timed) more.Children.Add(Row("Random delay up to", "Spreads the load when several PCs run the same task.", Length(t.RandomDelay, mine, v => { if (v != null) t.RandomDelay = v; changed(); }, "No", "PT30S", "PT5M", "PT30M", "PT1H")));
+            more.Children.Add(Row("Stop runs from this trigger after", "On top of the task's own time limit.", Length(t.Limit, mine, v => { if (v != null) t.Limit = v; changed(); }, "No limit", "PT30S", "PT5M", "PT30M", "PT1H", "PT4H", "P1D")));
+            if (t.Kind != TriggerKind.Idle) more.Children.Add(Switch("Stop it when repeating ends", "If a copy is still running at that point.", t.StopAtEnd, v => { t.StopAtEnd = v; changed(); }));
+            if (!t.Timed) more.Children.Add(Moment("Not before", "The trigger does nothing until then.", t.From, DateTime.Today.AddDays(1), mine, changed, v => t.From = v));
+            more.Children.Add(Moment("Expires", "The trigger does nothing after that.", t.Until, DateTime.Today.AddMonths(1), mine, changed, v => t.Until = v));
+            more.Children.Add(Switch("Same moment in every time zone", "Doesn't shift when the PC travels or the clocks change.", t.Utc, v => { t.Utc = v; changed(); }));
+
+            sum.Margin = new Thickness(0, 6, 0, 2); next.Margin = new Thickness(0, 0, 0, 6);
+            p.Children.Add(sum); p.Children.Add(next);
+            changed();
             return card;
         }
 
-        static ToggleButton Chip(string text, bool on, Action<bool> changed)
+        static string Preview(TriggerModel t)
         {
-            var c = new ToggleButton { Style = UI.Res<Style>("Chip"), Content = text, IsChecked = on };
-            c.Click += (s, e) => changed(c.IsChecked == true);
+            var l = t.Next(DateTime.Now).Take(4).ToList();
+            if (!t.Timed) return "";
+            if (l.Count == 0) return t.Enabled ? "It won't run again." : "";
+            string s = "Next: ";
+            for (int i = 0; i < l.Count; i++) s += i == 0 ? Fmt.When(l[i]) : l[i].Date == l[i - 1].Date ? ", " + Fmt.Time(l[i]) : "  ·  " + Fmt.When(l[i]);
+            TimeSpan? every = Fmt.Span(t.Repeat), span = Fmt.Span(t.RepeatFor);
+            if (every != null && every.Value.TotalMinutes < 5)
+            {
+                double day = Math.Min(86400, span == null ? 86400 : span.Value.TotalSeconds) / every.Value.TotalSeconds;
+                s += "  ·  about " + ((int)Math.Round(day)).ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("en-US")) + " runs a day";
+            }
+            return s;
+        }
+
+        void EventRows(TriggerModel t, StackPanel p, Dictionary<object, string> mine, Action changed)
+        {
+            EventPreset now = EventPreset.All.FirstOrDefault(x => x.Matches(t));
+            var pairs = new List<string>();
+            foreach (EventPreset x in EventPreset.All) { pairs.Add(x.Name); pairs.Add(x.Name); }
+            pairs.AddRange(new[] { "Choose log and event ID", "ids", "Custom query", "query" });
+            string mode = t.Query != "" ? "query" : now != null && !open.Contains(t) ? now.Name : "ids";
+            p.Children.Add(Row("Event", null, Choice.Box(mode, v => v, v =>
+            {
+                EventPreset x = EventPreset.All.FirstOrDefault(y => y.Name == v);
+                if (x != null) { x.Apply(t); open.Remove(t); }
+                else if (v == "query") t.Query = System.Xml.Linq.XElement.Parse(t.Subscription).ToString();
+                else { t.Query = ""; open.Add(t); }
+                ShowTriggers();
+            }, pairs.ToArray())));
+            if (mode == "ids")
+            {
+                ComboBox log = Choice.Free(t.Log, Logs, v => { t.Log = v.Trim(); changed(); });
+                var src = new TextBox { Text = t.Source, Tag = "Any source" };
+                var ids = new TextBox { Text = t.EventIds, Tag = "Any event. For several: 1000, 1002" };
+                src.TextChanged += (s, e) => { t.Source = src.Text.Trim(); changed(); };
+                ids.TextChanged += (s, e) => { t.EventIds = ids.Text.Trim(); changed(); };
+                p.Children.Add(Field("Log", log)); p.Children.Add(Field("Source", src)); p.Children.Add(Field("Event ID", ids));
+            }
+            if (mode == "query")
+            {
+                var q = new TextBox { Text = t.Query, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas"), FontSize = 12, Padding = new Thickness(8, 6, 8, 6), MinHeight = 90, VerticalContentAlignment = VerticalAlignment.Top };
+                q.TextChanged += (s, e) =>
+                {
+                    t.Query = q.Text.Trim();
+                    mine.Remove(q);
+                    try { if (System.Xml.Linq.XElement.Parse(t.Query).Name != "QueryList") mine[q] = "The query has to be a <QueryList>."; } catch (System.Xml.XmlException x) { mine[q] = "The query isn't valid XML: " + x.Message; }
+                    changed();
+                };
+                p.Children.Add(q);
+                p.Children.Add(Note("The same query Event Viewer shows on the XML tab of \"Filter Current Log\"."));
+            }
+        }
+
+        static List<string> logs;
+        static string logsOf;
+        static List<string> Logs
+        {
+            get
+            {
+                if (logs == null || logsOf != Engine.Server) { logs = Engine.Logs(); logsOf = Engine.Server; }
+                return logs;
+            }
+        }
+
+        static DateBox Date(DateTime d, Action<DateTime> changed)
+        {
+            var b = new DateBox { Date = d, Margin = new Thickness(0, 0, 8, 0) };
+            b.Changed += () => changed(b.Date);
+            return b;
+        }
+
+        static TextBox Clock(TimeSpan value, Dictionary<object, string> errors, Action changed, Action<TimeSpan> set)
+        {
+            var c = new TextBox { Text = Fmt.Time(DateTime.Today + value), Width = 104, ToolTip = "Time. Add seconds if you like: 18:30:15" };
+            c.TextChanged += (s, e) =>
+            {
+                TimeSpan v;
+                errors.Remove(c);
+                if (Fmt.TryTime(c.Text, out v)) set(v); else errors[c] = "Enter a time, for example " + Fmt.Time(DateTime.Today.AddSeconds(66615)) + ".";
+                changed();
+            };
+            c.LostFocus += (s, e) => { TimeSpan v; if (Fmt.TryTime(c.Text, out v)) c.Text = Fmt.Time(DateTime.Today + v); };
             return c;
+        }
+
+        /// <summary>A switch that reveals a date and a time.</summary>
+        static DockPanel Moment(string label, string hint, DateTime? value, DateTime first, Dictionary<object, string> errors, Action changed, Action<DateTime?> set)
+        {
+            DateTime v = value ?? first;
+            var pick = new StackPanel { Orientation = Orientation.Horizontal, Visibility = value == null ? Visibility.Collapsed : Visibility.Visible, Margin = new Thickness(0, 0, 12, 0) };
+            DateBox date = Date(v, d => { v = d + v.TimeOfDay; set(v); changed(); });
+            TextBox clock = Clock(v.TimeOfDay, errors, changed, t => { v = v.Date + t; set(v); });
+            pick.Children.Add(date); pick.Children.Add(clock);
+            var on = new CheckBox { Style = UI.Res<Style>("Switch"), IsChecked = value != null };
+            on.Click += (s, e) =>
+            {
+                bool x = on.IsChecked == true;
+                pick.Visibility = x ? Visibility.Visible : Visibility.Collapsed;
+                errors.Remove(clock);
+                set(x ? v : (DateTime?)null);
+                changed();
+            };
+            var both = new StackPanel { Orientation = Orientation.Horizontal };
+            both.Children.Add(pick); both.Children.Add(on);
+            return Row(label, hint, both);
+        }
+
+        static WrapPanel Chips<T>(IEnumerable<T> all, Func<T, string> text, ISet<T> set, Action changed)
+        {
+            var w = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+            foreach (T x in all)
+            {
+                T v = x;
+                var c = new ToggleButton { Style = UI.Res<Style>("Chip"), Content = text(x), IsChecked = set.Contains(x) };
+                c.Click += (s, e) => { if (c.IsChecked == true) set.Add(v); else set.Remove(v); changed(); };
+                w.Children.Add(c);
+            }
+            return w;
         }
 
         // ---- saving
@@ -351,10 +698,25 @@ namespace Clockwork
             if (n == "") return "Give the task a name.";
             if (n.IndexOfAny("\\/:*?\"<>|".ToCharArray()) >= 0) return "The name can't contain \\ / : * ? \" < > |";
             if (folder.Text.IndexOfAny("/:*?\"<>|".ToCharArray()) >= 0) return "The folder can't contain / : * ? \" < > |";
-            if (doc.Exec != null && command.Text.Trim() == "") return "Choose a program to run.";
-            if (badTimes.Count > 0) return "One of the triggers has a time or day that isn't valid.";
-            string t = triggers.Select(x => x.Problem()).FirstOrDefault(x => x != null);
+            if (actions.Count == 0) return "Add something to run.";
+            if (actions.Count > 32) return "Windows allows at most 32 steps.";
+            if (actions.Any(a => a.IsProgram && a.Command.Trim() == "")) return "Choose a program to run.";
+            string t = badTrigger.Values.FirstOrDefault() ?? triggers.Select(x => x.Problem()).FirstOrDefault(x => x != null) ?? bad.Values.FirstOrDefault();
             if (t != null) return t;
+            int parts = triggers.Sum(x => x.Parts);
+            if (parts > TriggerModel.MaxPerTask) return "These triggers need " + parts + " of the " + TriggerModel.MaxPerTask + " Windows allows per task. Repeat a little less often, or split it into two tasks.";
+            if (doc.DeleteAfter != "" && !triggers.Any(x => x.Until != null)) return "To delete the task after it expires, give a trigger an expiry date (under More options).";
+            TimeSpan? every = Fmt.Span(doc.MaintainEvery), by = Fmt.Span(doc.MaintainBy);
+            if (every != null && every.Value.TotalDays < 1) return "Automatic maintenance runs at most once a day.";
+            if (every != null && by != null && by.Value <= every.Value) return "\"Run it anyway after\" has to be longer than the maintenance interval.";
+            if (other)
+            {
+                string sid;
+                int kind = Who.Lookup(otherName.Text.Trim(), out sid);
+                if (otherName.Text.Trim() == "" || kind == 0) return "Windows doesn't know an account called \"" + otherName.Text.Trim() + "\".";
+                if (kind == 2 && otherLogon == "Password") return "Groups don't have a password. Choose \"While they're signed in\".";
+                doc.SetOther(Engine.Server != null ? otherName.Text.Trim() : sid, kind == 2, otherLogon);
+            }
             if (NeedsPassword && password.Password == "") return "Enter the Windows password for this account.";
             return null;
         }
@@ -365,10 +727,11 @@ namespace Clockwork
             string f = "\\" + folder.Text.Trim().Trim('\\');
             path = (f == "\\" ? "" : f) + "\\" + name.Text.Trim();
             doc.Description = about.Text.Trim();
-            // Explorer's "Copy as path" adds quotes, which Task Scheduler doesn't want around the program
-            if (doc.Exec != null) doc.SetExec(command.Text.Trim().Trim('"'), args.Text.Trim(), dir.Text.Trim().Trim('"'));
-            doc.WriteTriggers(triggers);
-            if (oldPath != path) doc.RemoveUri();
+            foreach (ActionModel a in actions)
+                // Explorer's "Copy as path" adds quotes, which Task Scheduler doesn't want around the program
+                if (a.IsProgram && a.Command.Trim().StartsWith("\"") && a.Command.Trim().EndsWith("\"")) a.Command = a.Command.Trim().Trim('"');
+            doc.WriteActions(actions);
+            doc.WriteTriggers(triggers.Where(t => t.Problem() == null));
             return doc.Xml;
         }
 
@@ -376,13 +739,16 @@ namespace Clockwork
         {
             error.Text = Problem() ?? "";
             if (error.Text != "") return;
-            string path, xml = Collect(out path), user = Who.IsMe(doc.UserId) ? Who.MyName : Who.Name(doc.UserId), pw = NeedsPassword ? password.Password : null;
-            bool same = oldPath != null && oldPath.Equals(path, StringComparison.OrdinalIgnoreCase);
+            string path, was = Collect(out path);
+            if (oldPath != path) doc.RemoveUri();
+            string xml = doc.Xml, user = Who.IsMe(doc.UserId) ? Who.MyName : Who.Name(doc.UserId), pw = NeedsPassword ? password.Password : null;
+            bool same = oldPath != null && oldPath.Equals(path, StringComparison.OrdinalIgnoreCase), log = triggers.Any(t => t.Kind == TriggerKind.AfterTask);
             string old = oldPath;
             save.IsEnabled = false;
             int hr = await Task.Run(() =>
             {
-                int r = Engine.Change(same ? "save" : "create", new[] { path }, xml, user, pw);
+                int r = log && !Engine.HistoryOn() ? Engine.Change("history", new[] { "\\" }, null, null, null) : 0;
+                if (r == 0) r = Engine.Change(same ? "save" : "create", new[] { path }, xml, user, pw);
                 if (r == 0 && old != null && !same) r = Engine.Change("delete", new[] { old }, null, null, null);   // renamed or moved
                 return r;
             });
@@ -429,6 +795,56 @@ namespace Clockwork
             var root = new DockPanel();
             root.Children.Add(foot); root.Children.Add(box);
             Content = root;
+        }
+    }
+
+    /// <summary>Which PC to manage.</summary>
+    public class ConnectWindow : Window
+    {
+        public ConnectWindow()
+        {
+            Title = "Clockwork"; Icon = UI.AppIcon(); Width = 460; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;
+            ShowInTaskbar = false; WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            Theme.Attach(this);
+            var p = new StackPanel { Margin = new Thickness(24, 16, 24, 20) };
+            p.Children.Add(UI.Text("Manage another PC", 20, "Text", true));
+            TextBlock t = UI.Text("Its firewall has to allow \"Remote Scheduled Tasks Management\", and the account has to be an administrator there.", 12, "Text2");
+            t.Margin = new Thickness(0, 6, 0, 12);
+            p.Children.Add(t);
+            var pc = new TextBox { Tag = "PC name or address", Text = Engine.Server ?? "" };
+            var user = new TextBox { Tag = "User name. Empty: the account you're using now", Margin = new Thickness(0, 8, 0, 0) };
+            var pw = new PasswordBox { Margin = new Thickness(0, 8, 0, 0), ToolTip = "Password. Forgotten when Clockwork closes" };
+            TextBlock pwLabel = UI.Text("Password (forgotten when Clockwork closes)", 12, "Text2");
+            pwLabel.Margin = new Thickness(0, 10, 0, -2);
+            pwLabel.Visibility = pw.Visibility = Visibility.Collapsed;
+            user.TextChanged += (s, e) => pwLabel.Visibility = pw.Visibility = user.Text.Trim() == "" ? Visibility.Collapsed : Visibility.Visible;
+            TextBlock error = UI.Text("", 14, "Bad");
+            error.Margin = new Thickness(0, 10, 0, 10);
+            p.Children.Add(pc); p.Children.Add(user); p.Children.Add(pwLabel); p.Children.Add(pw); p.Children.Add(error);
+            var g = new UniformGrid { Rows = 1 };
+            Button ok = null, local = null;
+            Action<bool> go = async here =>
+            {
+                string s = here ? null : pc.Text, u = user.Text, w = pw.Password;
+                if (!here && s.Trim() == "") { error.Text = "Enter the PC's name."; return; }
+                error.Text = here ? "" : "Connecting…";
+                ok.IsEnabled = local.IsEnabled = false;
+                string wrong = await Task.Run(() =>
+                {
+                    try { Engine.Use(s, u, w); return null; }
+                    catch (UnauthorizedAccessException) { return "That PC refused this account."; }
+                    catch (Exception e) { return e.HResult == unchecked((int)0x80070035) || e.HResult == unchecked((int)0x800706BA) ? "Can't reach that PC. Check its name, that it's on, and its firewall." : e.Message.Trim(); }
+                });
+                ok.IsEnabled = local.IsEnabled = true;
+                if (wrong == null) DialogResult = true; else error.Text = wrong;
+            };
+            ok = UI.Button("Connect", "Primary", () => go(false));
+            local = UI.Button("Use this PC", null, () => { if (Engine.Server == null) Close(); else go(true); });
+            ok.IsDefault = true; ok.Margin = new Thickness(0, 0, 4, 0); local.Margin = new Thickness(4, 0, 0, 0); local.IsCancel = Engine.Server == null;
+            g.Children.Add(ok); g.Children.Add(local);
+            p.Children.Add(g);
+            Content = new Border { Child = p };
+            Loaded += (s, e) => pc.Focus();
         }
     }
 }

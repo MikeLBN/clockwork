@@ -40,6 +40,9 @@
             ToolTip="Windows hides some tasks from standard users. Restarting as administrator shows all of them.">
       <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="{StaticResource iShield}" Margin="0,0,12,0"/><TextBlock Text="Restart as admin"/></StackPanel>
     </Button>
+    <Button x:Name="bPc" DockPanel.Dock="Bottom" Style="{StaticResource Ghost}" HorizontalContentAlignment="Left" Height="36" Margin="4,4,4,0" Padding="12,0" ToolTip="Manage the tasks of another PC on your network">
+      <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="{StaticResource iPc}" Margin="0,0,12,0"/><TextBlock x:Name="pcText" Text="This PC" MaxWidth="140" TextTrimming="CharacterEllipsis"/></StackPanel>
+    </Button>
     <ListBox x:Name="nav" ItemTemplate="{StaticResource NavItem}">
       <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
         <Style.Triggers><DataTrigger Binding="{Binding IsHeader}" Value="True">

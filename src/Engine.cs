@@ -116,10 +116,31 @@ namespace Clockwork
             get { using (var i = WindowsIdentity.GetCurrent()) return new WindowsPrincipal(i).IsInRole(WindowsBuiltInRole.Administrator); }
         }
 
+        /// <summary>Another PC, or null for this one. The password lives only in memory.</summary>
+        public static string Server;
+        static string User, Domain, Password;
+
+        /// <summary>Switches to another PC (null: back to this one). Throws, and stays where it was, if that fails.</summary>
+        public static void Use(string server, string user, string password)
+        {
+            string s = Server, u = User, d = Domain, p = Password, r = Who.Remote;
+            Server = string.IsNullOrWhiteSpace(server) ? null : server.Trim().TrimStart('\\');
+            string[] a = (user ?? "").Trim().Split(new[] { '\\' }, 2);
+            User = Server == null || a[a.Length - 1] == "" ? null : a[a.Length - 1];
+            Domain = User == null ? null : a.Length == 2 && a[0] != "." ? a[0] : Server;
+            Password = User == null ? null : password;
+            try
+            {
+                dynamic c = Connect();
+                Who.Remote = Server == null ? null : (string)c.ConnectedDomain + "\\" + (string)c.ConnectedUser;
+            }
+            catch (Exception) { Server = s; User = u; Domain = d; Password = p; Who.Remote = r; throw; }
+        }
+
         static dynamic Connect()
         {
             dynamic s = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true));
-            s.Connect();
+            if (Server == null) s.Connect(); else s.Connect(Server, User, Domain, Password);
             return s;
         }
 
@@ -176,7 +197,8 @@ namespace Clockwork
         public static TaskInfo Get(string path)
         {
             dynamic t = Find(path);
-            return new TaskInfo { Path = t.Path, Name = t.Name, Xml = t.Xml, State = (int)t.State, Enabled = t.Enabled,
+            string full = t.Path, dir = full.Substring(0, full.LastIndexOf('\\'));
+            return new TaskInfo { Path = full, Folder = dir == "" ? "\\" : dir, Name = t.Name, Xml = t.Xml, State = (int)t.State, Enabled = t.Enabled,
                 LastRun = Real(t, true), NextRun = Real(t, false), LastResult = (int)t.LastTaskResult };
         }
 
@@ -194,7 +216,7 @@ namespace Clockwork
                     case "disable": Find(path).Enabled = false; break;
                     case "delete": Connect().GetFolder("\\").DeleteTask(path, 0); break;
                     case "rmdir": Connect().GetFolder("\\").DeleteFolder(path, 0); break;
-                    case "history": using (var c = new EventLogConfiguration(LogName)) { c.IsEnabled = true; c.SaveChanges(); } break;
+                    case "history": using (EventLogSession ses = Session()) using (var c = new EventLogConfiguration(LogName, ses)) { c.IsEnabled = true; c.SaveChanges(); } break;
                     case "save": case "create": Register(path, xml, op == "create", user, password); break;
                     default: return unchecked((int)0x80070057);
                 }
@@ -212,7 +234,7 @@ namespace Clockwork
             var doc = new TaskDoc(xml);
             string lt = doc.LogonType;
             int logon = doc.GroupId != "" ? 4 : lt == "S4U" ? 2 : lt == "Password" ? 1 : lt == "InteractiveTokenOrPassword" ? 6
-                : lt == "InteractiveToken" ? 3 : doc.Account == "system" || Who.Name(doc.UserId).StartsWith("NT ") ? 5 : 3;
+                : lt == "InteractiveToken" ? 3 : doc.Account == "system" || doc.Account.EndsWith("service") ? 5 : 3;
             object u = string.IsNullOrEmpty(password) ? null : user, p = string.IsNullOrEmpty(password) ? null : password;
             if (logon == 6 && p == null) logon = 3;
             Connect().GetFolder("\\").RegisterTask(path, doc.Xml, create ? 2 : 6, u, p, logon, null);
@@ -230,7 +252,7 @@ namespace Clockwork
                 if (hr == AccessDenied) denied.Add(p); else if (hr != 0) bad = hr;
             }
             if (denied.Count == 0) return bad;
-            if (IsAdmin || !string.IsNullOrEmpty(password)) return AccessDenied;   // a password never goes on a command line
+            if (IsAdmin || Server != null || !string.IsNullOrEmpty(password)) return AccessDenied;   // a password never goes on a command line
             int e = Elevate(op, denied, xml);
             return e != 0 ? e : bad;
         }
@@ -277,7 +299,7 @@ namespace Clockwork
         {
             switch (unchecked((uint)hr))
             {
-                case 0x80070005: return "Windows didn't allow this. Restart Clockwork as administrator and try again.";
+                case 0x80070005: return Server != null ? Server + " didn't allow this. Connect with an account that is an administrator there." : "Windows didn't allow this. Restart Clockwork as administrator and try again.";
                 case 0x80070002: return "The task no longer exists.";
                 case 0x800700B7: return "A task with this name already exists in that folder.";
                 case 0x8007007B: return "The name contains characters Windows doesn't allow.";
@@ -285,6 +307,7 @@ namespace Clockwork
                 case 0x80070569: return "This account isn't allowed to run tasks while signed out (it needs the \"Log on as a batch job\" right).";
                 case 0x80041326: return "The task is turned off. Turn it on first.";
                 case 0x80070091: return "The folder isn't empty.";
+                case 0x80070534: case 0x80070525: return "Windows doesn't know this account.";
                 case 0x80041318: case 0x8004131A: case 0x80041316: case 0x80041319:
                     return "Task Scheduler didn't accept the definition: " + LastError;
             }
@@ -297,13 +320,48 @@ namespace Clockwork
 
         const string LogName = "Microsoft-Windows-TaskScheduler/Operational";
 
+        static EventLogSession Session()
+        {
+            if (Server == null) return new EventLogSession();
+            if (User == null) return new EventLogSession(Server);
+            var pw = new System.Security.SecureString();
+            foreach (char c in Password ?? "") pw.AppendChar(c);
+            return new EventLogSession(Server, Domain, User, pw, SessionAuthentication.Default);
+        }
+
+        /// <summary>Is Windows recording what tasks do? Needed for history and for "after another task".</summary>
+        public static bool HistoryOn()
+        {
+            try { using (EventLogSession s = Session()) using (var c = new EventLogConfiguration(LogName, s)) return c.IsEnabled; } catch (Exception) { return true; }
+        }
+
+        /// <summary>Names of the event logs on the PC, for picking one.</summary>
+        public static List<string> Logs()
+        {
+            try { using (EventLogSession s = Session()) return s.GetLogNames().OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList(); } catch (Exception) { return new List<string>(); }
+        }
+
+        /// <summary>Networks this PC has been on: id, name.</summary>
+        public static List<KeyValuePair<string, string>> Networks()
+        {
+            var l = new List<KeyValuePair<string, string>>();
+            if (Server == null) try
+            {
+                using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList\Profiles"))
+                    foreach (string id in k.GetSubKeyNames()) using (var n = k.OpenSubKey(id)) l.Add(new KeyValuePair<string, string>(id, (n.GetValue("ProfileName") as string) ?? id));
+            }
+            catch (Exception) { }
+            return l.OrderBy(x => x.Value, StringComparer.CurrentCultureIgnoreCase).ToList();
+        }
+
         public static History ReadHistory(string path)
         {
             var h = new History();
             try
             {
-                using (var c = new EventLogConfiguration(LogName)) h.On = c.IsEnabled;
-                var q = new EventLogQuery(LogName, PathType.LogName, "*[EventData[Data[@Name='TaskName']=\"" + path + "\"]]") { ReverseDirection = true };
+                EventLogSession ses = Session();
+                using (var c = new EventLogConfiguration(LogName, ses)) h.On = c.IsEnabled;
+                var q = new EventLogQuery(LogName, PathType.LogName, "*[EventData[Data[@Name='TaskName']=\"" + path + "\"]]") { ReverseDirection = true, Session = ses };
                 var runs = new Dictionary<string, RunRecord>();
                 using (var r = new EventLogReader(q))
                 {
