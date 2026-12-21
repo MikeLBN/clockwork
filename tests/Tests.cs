@@ -76,6 +76,8 @@ static class Tests
         Console.WriteLine("        " + s.Tasks.Count + " tasks in " + sw.ElapsedMilliseconds + " ms");
         sw.Restart(); Engine.Load(s.Tasks.ToDictionary(x => x.Path, x => x.Xml));
         Console.WriteLine("        quick refresh in " + sw.ElapsedMilliseconds + " ms");
+        sw.Restart(); Engine.Running();
+        Console.WriteLine("        running check in " + sw.ElapsedMilliseconds + " ms");
         Ok(s.Tasks.Count > 30, "lists the system's tasks");
         int custom = 0, same = 0, n = 0;
         foreach (TaskInfo i in s.Tasks)
@@ -136,7 +138,7 @@ static class Tests
 
         run = Doc("ping.exe", "-n 60 127.0.0.1"); run.Account = "system"; Save("Long", run);
         Engine.Do("run", Dir + "\\Long", null, null, null); Thread.Sleep(2500);
-        Eq(Engine.Get(Dir + "\\Long").State, 4, "shows as running");
+        Eq(Engine.Get(Dir + "\\Long").State, 4, "shows as running"); Ok(Engine.Running().Contains(Dir + "\\Long"), "running check sees it");
         Eq(Engine.Do("stop", Dir + "\\Long", null, null, null), 0, "stops it"); Thread.Sleep(1500);
         Ok(Engine.Get(Dir + "\\Long").State != 4, "stopped");
         Engine.Do("disable", Dir + "\\Long", null, null, null); Ok(!Engine.Get(Dir + "\\Long").Enabled, "turns off");

@@ -232,7 +232,7 @@ namespace Clockwork
     public static class Dialogs
     {
         public static void Tell(Window owner, string title, string text) { Show(owner, title, text, null, null); }
-        public static bool Ask(Window owner, string title, string text, string ok, bool danger) { return Show(owner, title, text, ok, danger ? "Danger" : "Accent"); }
+        public static bool Ask(Window owner, string title, string text, string ok, bool danger) { return Show(owner, title, text, ok, danger ? "Danger" : "Primary"); }
 
         static bool Show(Window owner, string title, string text, string ok, string style)
         {
@@ -257,7 +257,7 @@ namespace Clockwork
                 b.IsDefault = true; b.Margin = new Thickness(0, 0, 4, 0);
                 g.Children.Add(b);
             }
-            Button c = UI.Button(ok == null ? "OK" : "Cancel", ok == null ? "Accent" : null, () => w.Close());
+            Button c = UI.Button(ok == null ? "OK" : "Cancel", ok == null ? "Primary" : null, () => w.Close());
             c.IsCancel = true; c.IsDefault = ok == null; c.Margin = new Thickness(4, 0, 0, 0);
             g.Children.Add(c);
             p.Children.Add(g);
@@ -324,7 +324,7 @@ namespace Clockwork
             for (DateTime d = month; d.Month == month.Month; d = d.AddDays(1))
             {
                 DateTime pick = d;
-                Button b = UI.Button(d.Day.ToString(), d == date ? "Accent" : "Ghost", () => { Date = pick; popup.IsOpen = false; if (Changed != null) Changed(); });
+                Button b = UI.Button(d.Day.ToString(), d == date ? "Primary" : "Ghost", () => { Date = pick; popup.IsOpen = false; if (Changed != null) Changed(); });
                 b.Padding = new Thickness(0);
                 if (d == DateTime.Today) b.FontWeight = FontWeights.Bold;
                 days.Children.Add(b);

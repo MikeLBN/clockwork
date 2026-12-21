@@ -127,7 +127,7 @@ namespace Clockwork
             var foot = new DockPanel { Margin = new Thickness(24, 14, 24, 18) };
             Button cancel = UI.Button("Cancel", null, Close);
             cancel.IsCancel = true; cancel.MinWidth = 100; cancel.Margin = new Thickness(8, 0, 0, 0);
-            save = UI.Button("Save", "Accent", Save);
+            save = UI.Button("Save", "Primary", Save);
             save.IsDefault = true; save.MinWidth = 100; save.Margin = new Thickness(16, 0, 0, 0);
             DockPanel.SetDock(cancel, Dock.Right); DockPanel.SetDock(save, Dock.Right);
             foot.Children.Add(cancel); foot.Children.Add(save); foot.Children.Add(error);
@@ -410,7 +410,7 @@ namespace Clockwork
             TextBlock error = UI.Text("", 14, "Bad");
             var foot = new DockPanel { Margin = new Thickness(20, 14, 20, 18) };
             Button cancel = UI.Button("Cancel", null, Close), save = null;
-            save = UI.Button("Save", "Accent", async () =>
+            save = UI.Button("Save", "Primary", async () =>
             {
                 TaskDoc d;
                 try { d = new TaskDoc(box.Text); } catch (Exception e) { error.Text = e.Message; return; }

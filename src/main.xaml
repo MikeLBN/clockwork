@@ -56,7 +56,7 @@
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
           <Button x:Name="bRefresh" Style="{StaticResource Ghost}" ToolTip="Refresh (F5)" Margin="8,0,0,0"><Path Style="{StaticResource Icon}" Data="{StaticResource iRefresh}"/></Button>
           <Button x:Name="bImport" Style="{StaticResource Ghost}" ToolTip="Import a task from an .xml file" Margin="0,0,8,0"><Path Style="{StaticResource Icon}" Data="{StaticResource iImport}"/></Button>
-          <Button x:Name="bNew" Style="{StaticResource Accent}" ToolTip="New task (Ctrl+N)"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="{StaticResource iPlus}" Margin="0,0,8,0"/><TextBlock Text="New task"/></StackPanel></Button>
+          <Button x:Name="bNew" Style="{StaticResource Primary}" ToolTip="New task (Ctrl+N)"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="{StaticResource iPlus}" Margin="0,0,8,0"/><TextBlock Text="New task"/></StackPanel></Button>
         </StackPanel>
         <TextBox x:Name="search" Tag="Search tasks, programs, folders" Padding="34,0,8,0"/>
       </DockPanel>
@@ -84,7 +84,7 @@
           <TextBlock Text="{Binding Folder}" FontSize="12" Foreground="{DynamicResource Text2}" Margin="0,2,0,0" TextWrapping="Wrap"/>
           <StackPanel Orientation="Horizontal" Margin="0,12,0,0"><Ellipse Style="{StaticResource Dot}" Margin="0,1,8,0"/><TextBlock Text="{Binding StatusText}" MaxWidth="270" TextWrapping="Wrap"/></StackPanel>
           <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-            <Button x:Name="bRun" Style="{StaticResource Accent}" Margin="0,0,8,0"><StackPanel Orientation="Horizontal"><Path x:Name="runIcon" Style="{StaticResource Icon}" Data="{StaticResource iPlay}" Margin="0,0,6,0"/><TextBlock x:Name="runText" Text="Run now"/></StackPanel></Button>
+            <Button x:Name="bRun" Style="{StaticResource Primary}" Margin="0,0,8,0"><StackPanel Orientation="Horizontal"><Path x:Name="runIcon" Style="{StaticResource Icon}" Data="{StaticResource iPlay}" Margin="0,0,6,0"/><TextBlock x:Name="runText" Text="Run now"/></StackPanel></Button>
             <Button x:Name="bEdit" Margin="0,0,8,0"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="{StaticResource iEdit}" Margin="0,0,8,0"/><TextBlock Text="Edit"/></StackPanel></Button>
             <Button x:Name="bMore" ToolTip="More" Padding="8,0"><Path Style="{StaticResource Icon}" Data="{StaticResource iMore}" StrokeThickness="2"/></Button>
           </StackPanel>

@@ -154,7 +154,7 @@ namespace Clockwork
             Loaded += (s, e) => Reload(true);
             Activated += (s, e) => { if (loaded) Reload(true); timer.Start(); };
             Deactivated += (s, e) => timer.Stop();         // nothing runs while you're elsewhere
-            timer.Tick += (s, e) => Reload(false);
+            timer.Tick += (s, e) => Poll();
         }
 
         void Wire()
@@ -336,6 +336,21 @@ namespace Clockwork
         void EmptyAction() { if (search.Text.Trim() != "") SelectView("all"); else New(); }
 
         // ---- loading
+
+        string running = "";
+
+        /// <summary>Reads the list again only when a task started, ended or came due.</summary>
+        async void Poll()
+        {
+            if (loading) return;
+            string now;
+            try { now = await Task.Run(() => Engine.Running()); } catch (Exception) { return; }
+            DateTime t = DateTime.Now;
+            bool due = rows.Any(r => r.Enabled && r.Info.NextRun != null && r.Info.NextRun < t);
+            if (now == running && !due) return;
+            running = now;
+            Reload(false);
+        }
 
         async void Reload(bool full)
         {

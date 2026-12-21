@@ -133,6 +133,15 @@ namespace Clockwork
             return snap;
         }
 
+        /// <summary>Which tasks are running: cheap enough to ask every few seconds.</summary>
+        public static string Running()
+        {
+            var l = new List<string>();
+            foreach (dynamic t in Connect().GetRunningTasks(1)) try { l.Add((string)t.Path); } catch (Exception) { }
+            l.Sort(StringComparer.Ordinal);
+            return string.Join("|", l.ToArray());
+        }
+
         static void Walk(dynamic folder, Snapshot snap, IDictionary<string, string> known)
         {
             string fp = folder.Path;
@@ -327,6 +336,8 @@ namespace Clockwork
                 case 102: Run(list, runs, id).End = at; break;
                 case 201: case 203:
                     if (!has) break;
+                    // "action completed" wraps the exit code in an HRESULT: 3 is logged as 0x80070003
+                    if (e.Id == 201 && (result & 0xFFFF0000) == 0x80070000) result &= 0xFFFF;
                     RunRecord r = Run(list, runs, id);
                     string cmd;
                     d.TryGetValue("ActionName", out cmd);
