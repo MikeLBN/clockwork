@@ -180,12 +180,12 @@ static class Tests
             Engine.Do("delete", Dir + "\\" + n1, null, null, null);
         }
 
-        for (int back0 = 1; back0 <= 15; back0 += 2)
+        for (int back0 = 1; back0 <= 16; back0++)
         {
-            var m = new TriggerModel { Kind = TriggerKind.Weekly, Interval = back0 % 4 == 1 ? 2 : 3, Days = new HashSet<DayOfWeek> { DayOfWeek.Monday, DayOfWeek.Friday }, Start = DateTime.Today.AddDays(-back0).AddHours(10) };
+            var m = new TriggerModel { Kind = TriggerKind.Weekly, Interval = back0 % 4 == 1 ? 2 : 3, Days = back0 % 2 == 1 ? new HashSet<DayOfWeek> { DayOfWeek.Monday, DayOfWeek.Friday } : new HashSet<DayOfWeek> { DayOfWeek.Sunday, DayOfWeek.Wednesday }, Start = DateTime.Today.AddDays(-back0).AddHours(10) };
             Save("Weeks", Doc("cmd.exe", "/c exit 0", m));
             DateTime ours = m.Next(DateTime.Now).First(); DateTime? w = Engine.Get(Dir + "\\Weeks").NextRun;
-            Ok(w == ours, "every " + m.Interval + " weeks, begun on a " + m.Start.DayOfWeek + ": " + ours + (w == ours ? "" : ", Windows " + w));
+            Ok(w == ours, "every " + m.Interval + " weeks on " + m.Days.Count + " days, begun on a " + m.Start.DayOfWeek + ": " + ours + (w == ours ? "" : ", Windows " + w));
         }
 
         foreach (string who in new[] { "s4u", "system", "localservice", "networkservice", "me" })
