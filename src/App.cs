@@ -239,13 +239,34 @@ namespace Clockwork
         public static void Tell(Window owner, string title, string text) { Show(owner, title, text, null, null); }
         public static bool Ask(Window owner, string title, string text, string ok, bool danger) { return Show(owner, title, text, ok, danger ? "Danger" : "Primary"); }
 
+        /// <summary>Asks for one line of text. check returns what's wrong with it, or null. Null when canceled.</summary>
+        public static string Prompt(Window owner, string title, string hint, string ok, Func<string, string> check)
+        {
+            TextBox box;
+            Window w = CreatePrompt(owner, title, hint, ok, check, out box);
+            return w.ShowDialog() == true ? box.Text.Trim() : null;
+        }
+
+        public static Window CreatePrompt(Window owner, string title, string hint, string ok, Func<string, string> check, out TextBox input)
+        {
+            Window w = null;
+            var box = new TextBox { Tag = hint, Margin = new Thickness(0, 14, 0, 0) };
+            TextBlock wrong = UI.Text("", 12, "Bad");
+            wrong.Margin = new Thickness(0, 6, 0, 14);
+            w = Create(owner, title, "", ok, "Primary", () => { wrong.Text = check(box.Text.Trim()) ?? ""; if (wrong.Text == "") w.DialogResult = true; }, box, wrong);
+            box.TextChanged += (s, e) => wrong.Text = "";
+            w.Loaded += (s, e) => box.Focus();
+            input = box;
+            return w;
+        }
+
         static bool Show(Window owner, string title, string text, string ok, string style)
         {
             Window w = Create(owner, title, text, ok, style);
             return w.ShowDialog() == true;
         }
 
-        public static Window Create(Window owner, string title, string text, string ok, string style)
+        public static Window Create(Window owner, string title, string text, string ok, string style, Action accept = null, params UIElement[] extra)
         {
             var w = new Window { Title = "Clockwork", Width = 440, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = owner == null,
                 WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner, Owner = owner, Icon = UI.AppIcon() };
@@ -254,11 +275,12 @@ namespace Clockwork
             p.Children.Add(UI.Text(title, 20, "Text", true));
             TextBlock t = UI.Text(text);
             t.Margin = new Thickness(0, 10, 0, 22);
-            p.Children.Add(t);
+            if (text != "") p.Children.Add(t);
+            foreach (UIElement x in extra) p.Children.Add(x);
             var g = new UniformGrid { Rows = 1 };
             if (ok != null)
             {
-                Button b = UI.Button(ok, style, () => w.DialogResult = true);
+                Button b = UI.Button(ok, style, accept ?? (() => w.DialogResult = true));
                 b.IsDefault = true; b.Margin = new Thickness(0, 0, 4, 0);
                 g.Children.Add(b);
             }

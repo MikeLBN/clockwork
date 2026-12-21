@@ -215,6 +215,7 @@ namespace Clockwork
                     case "enable": Find(path).Enabled = true; break;
                     case "disable": Find(path).Enabled = false; break;
                     case "delete": Connect().GetFolder("\\").DeleteTask(path, 0); break;
+                    case "mkdir": Connect().GetFolder("\\").CreateFolder(path, null); break;
                     case "rmdir": Connect().GetFolder("\\").DeleteFolder(path, 0); break;
                     case "history": using (EventLogSession ses = Session()) using (var c = new EventLogConfiguration(LogName, ses)) { c.IsEnabled = true; c.SaveChanges(); } break;
                     case "save": case "create": Register(path, xml, op == "create", user, password); break;

@@ -229,6 +229,9 @@ static class Tests
         Eq(Engine.Do("create", Dir + "\\All", back.Xml, null, null), unchecked((int)0x800700B7), "won't overwrite another task");
         Ok(Engine.Do("save", Dir + "\\Bad", back.Xml.Replace("<Interval>", "<Interval>x"), null, null) != 0, "bad XML refused: " + Engine.LastError);
 
+        Eq(Engine.Do("mkdir", Dir + "\\Sub", null, null, null), 0, "creates an empty folder"); Ok(Engine.Load(null).Folders.Contains(Dir + "\\Sub"), "folder is listed");
+        Eq(Engine.Do("rmdir", Dir + "\\Sub", null, null, null), 0, "deletes it"); Ok(!Engine.Load(null).Folders.Contains(Dir + "\\Sub"), "folder is gone");
+
         // one task after another
         Engine.Do("history", "\\", null, null, null);
         TaskDoc quickOne = Doc("cmd.exe", "/c exit 0", Quick.Parse("every 65 seconds")); quickOne.Account = "system"; Eq(Save("First", quickOne), 0, "saves the first task");
@@ -347,6 +350,8 @@ static class Tests
             Shot(w, "main" + x);
             ContextMenu cm = w.Menu(); Ok(cm.Items.Count > 8, "menu builds");
             cm.PlacementTarget = w; cm.IsOpen = true; Part(cm, "menu" + x); cm.IsOpen = false;
+            Ok(w.FolderProblem("", "backups") != null && w.FolderProblem("", "a/b") != null && w.FolderProblem("", "") != null && w.FolderProblem("\\Backups", "Photos") == null, "folder names are checked");
+            TextBox pb; Window pw = Dialogs.CreatePrompt(null, "New folder", "Folder name", "Create", z => null, out pb); pw.Show(); Shot(pw, "folder" + x); pw.Close();
             w.Width = 1000; Shot(w, "narrow" + x);
             w.ShowUpdate(new Release { Version = new Version("1.0.9"), Notes = "" }); w.SelectView("failed"); Shot(w, "failed" + x);
             var d = new TaskDoc(DemoData().Tasks[2].Xml); var tr = d.ReadTriggers();

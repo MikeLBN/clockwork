@@ -8,6 +8,7 @@ A light, modern manager for Windows Task Scheduler. One small `.exe`, built on W
 - **See the next runs** while you edit.
 - **After another task:** when it succeeds, fails or finishes. Plus lock and unlock, idle, waking from sleep, a network connecting, a crash, or any event by ID or query.
 - **Everything Windows can do,** including what its own window hides: priority, automatic maintenance, temporary tasks, runs without a console window.
+- **Folders:** add one with + in the sidebar, or right-click a folder to add one inside it.
 - **Other PCs** on your network.
 - **Plain words** for schedules and results: "Weekdays at 08:00", "File not found".
 - Run, stop, turn on or off, edit, duplicate, export, import, delete, for one task or many at once.

@@ -49,8 +49,9 @@
     <ListBox x:Name="nav" ItemTemplate="{StaticResource NavItem}">
       <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
         <Style.Triggers><DataTrigger Binding="{Binding IsHeader}" Value="True">
-          <Setter Property="IsEnabled" Value="False"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
-            <TextBlock Text="{Binding Text}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Text2}" Margin="12,14,0,6"/></ControlTemplate></Setter.Value></Setter>
+          <Setter Property="Focusable" Value="False"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+            <DockPanel Margin="12,10,4,2"><Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Height="28" Padding="6,0" ToolTip="New folder"><Path Style="{StaticResource Icon}" Data="{StaticResource iPlus}"/></Button>
+              <TextBlock Text="{Binding Text}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Text2}" VerticalAlignment="Center"/></DockPanel></ControlTemplate></Setter.Value></Setter>
         </DataTrigger></Style.Triggers></Style></ListBox.ItemContainerStyle>
     </ListBox>
   </DockPanel>

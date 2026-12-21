@@ -178,6 +178,7 @@ namespace Clockwork
         void Wire()
         {
             nav.SelectionChanged += (s, e) => { Refilter(); if (list.Items.Count > 0) list.ScrollIntoView(list.Items[0]); };
+            nav.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((s, e) => NewFolder("")));      // the + next to Folders
             nav.PreviewMouseRightButtonUp += (s, e) => FolderMenu(e);
             search.TextChanged += (s, e) => Refilter();
             list.SelectionChanged += (s, e) => ShowDetails();
@@ -274,9 +275,8 @@ namespace Clockwork
             AddView("windows", "Windows", "iWindows", r => r.IsWindows);
             AddView("all", "All tasks", "iAll", r => true);
             var own = folders.Where(f => f != "\\" && f != "\\Microsoft" && !f.StartsWith("\\Microsoft\\")).OrderBy(f => f, StringComparer.CurrentCultureIgnoreCase).ToList();
-            if (own.Count > 0)
+            views.Add(new NavItem { IsHeader = true, Text = "Folders" });
             {
-                views.Add(new NavItem { IsHeader = true, Text = "Folders" });
                 foreach (string f in own)
                 {
                     string p = f;
@@ -435,6 +435,7 @@ namespace Clockwork
             var own = s.Folders.Where(f => f != "\\" && f != "\\Microsoft" && !f.StartsWith("\\Microsoft\\")).OrderBy(f => f, StringComparer.CurrentCultureIgnoreCase);
             if (!own.SequenceEqual(views.Where(v => v.FolderPath != null).Select(v => v.FolderPath))) BuildViews(s.Folders);
             if (changed) Changed(false); else ShowEmpty();
+            if (newView != null) { search.Clear(); if (views.Any(v => v.Id == newView)) SelectView(newView); newView = null; }
             if (select != null)
             {
                 TaskRow r = rows.FirstOrDefault(x => x.Path.Equals(select, StringComparison.OrdinalIgnoreCase));
@@ -593,8 +594,30 @@ namespace Clockwork
             bool empty = !rows.Any(v.Test) && !views.Any(o => o.FolderPath != null && o.FolderPath.StartsWith(v.FolderPath + "\\"));
             var m = new ContextMenu();
             m.Items.Add(UI.Item("New task in this folder", "iPlus", "", true, () => New(v.FolderPath)));
+            m.Items.Add(UI.Item("New folder inside", "iFolder", "", true, () => NewFolder(v.FolderPath)));
             m.Items.Add(UI.Item("Delete empty folder", "iTrash", "", empty, () => Run(() => Engine.Change("rmdir", new[] { v.FolderPath }, null, null, null), "Folder deleted")));
             Open(m, null);
+        }
+
+        async void NewFolder(string parent)
+        {
+            string name = Dialogs.Prompt(this, parent == "" ? "New folder" : "New folder in " + parent.Trim('\\').Replace("\\", " › "), "Folder name", "Create", n => FolderProblem(parent, n));
+            if (name == null) return;
+            string path = parent + "\\" + name;
+            int hr = await Task.Run(() => Engine.Change("mkdir", new[] { path }, null, null, null));
+            if (hr == Engine.Cancelled) Toast("Canceled: this needs administrator permission.");
+            else if (hr != 0) Dialogs.Tell(this, "Couldn't create the folder", Engine.Explain(hr));
+            else { newView = "f:" + path; Reload(true); }
+        }
+
+        string newView;
+
+        public string FolderProblem(string parent, string name)
+        {
+            if (name == "") return "Give the folder a name.";
+            if (name.IndexOfAny("\\/:*?\"<>|".ToCharArray()) >= 0) return "The name can't contain \\ / : * ? \" < > |";
+            if (views.Any(v => v.FolderPath != null && v.FolderPath.Equals(parent + "\\" + name, StringComparison.OrdinalIgnoreCase)) || (parent == "" && name.Equals("Microsoft", StringComparison.OrdinalIgnoreCase))) return "This folder already exists.";
+            return null;
         }
 
         // ---- actions
