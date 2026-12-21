@@ -62,4 +62,3 @@ It is not an official product of Anthropic or of any company whose products it w
 ## Dependencies
 
 - .NET Framework 4.8 (part of Windows), including WPF. No other libraries
-- Website only: the [Barlow](https://github.com/jpt/barlow) font (SIL OFL 1.1)
