@@ -708,6 +708,7 @@ namespace Clockwork
             if (doc.DeleteAfter != "" && !triggers.Any(x => x.Until != null)) return "To delete the task after it expires, give a trigger an expiry date (under More options).";
             TimeSpan? every = Fmt.Span(doc.MaintainEvery), by = Fmt.Span(doc.MaintainBy);
             if (every != null && every.Value.TotalDays < 1) return "Automatic maintenance runs at most once a day.";
+            if (every != null && !doc.AllowManual) return "Automatic maintenance only takes tasks that can be started by hand. Turn that on under Rules.";
             if (every != null && by != null && by.Value <= every.Value) return "\"Run it anyway after\" has to be longer than the maintenance interval.";
             if (other)
             {

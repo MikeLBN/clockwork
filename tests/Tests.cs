@@ -42,7 +42,7 @@ static class Tests
     static int Save(string name, TaskDoc d)
     {
         int hr = Engine.Do("save", Dir + "\\" + name, d.Xml, null, null);
-        if (hr != 0) Console.WriteLine("        0x" + hr.ToString("X8") + " " + Engine.LastError + "\r\n" + d.Xml);
+        if (hr != 0) Console.WriteLine("        0x" + hr.ToString("X8") + " " + Engine.LastError);
         return hr;
     }
 
@@ -154,15 +154,31 @@ static class Tests
             new TriggerModel { Kind = TriggerKind.Event, Source = "Application Error", Log = "Application", EventIds = "1000, 1001" },
             new TriggerModel { Kind = TriggerKind.Event, Query = "<QueryList><Query Id=\"0\" Path=\"System\"><Select Path=\"System\">*[System[Level=1]]</Select></Query></QueryList>" } };
         TaskDoc all = Doc("cmd.exe", "/c exit 0", kinds);
-        all.Description = "Zażółć <&>"; all.Wake = true; all.NeedNetwork = true; all.OnlyPluggedIn = true; all.StopOnBattery = false; all.Priority = "5"; all.DeleteAfter = "PT0S"; all.OnlyIdle = true; all.IdleFor = "PT45S"; all.IdleWait = "PT2H"; all.IdleStop = false; all.IdleRestart = true; all.AllowManual = false; all.AllowKill = false; all.NotInRemoteApp = true; all.MaintainEvery = "P2D"; all.MaintainBy = "P7D"; all.Hidden = true; all.Retry = "PT5M|3"; all.TimeLimit = "PT0S"; all.Overlap = "Queue"; all.Highest = true;
+        all.Description = "Zażółć <&>"; all.Wake = true; all.NeedNetwork = true; all.OnlyPluggedIn = true; all.StopOnBattery = false; all.Priority = "5"; all.DeleteAfter = "PT0S"; all.OnlyIdle = true; all.IdleFor = "PT45S"; all.IdleWait = "PT2H"; all.IdleStop = false; all.IdleRestart = true; all.AllowKill = false; all.NotInRemoteApp = true; all.MaintainEvery = "P2D"; all.MaintainBy = "P7D"; all.Hidden = true; all.Retry = "PT5M|3"; all.TimeLimit = "PT0S"; all.Overlap = "Queue"; all.Highest = true;
         Eq(Save("All", all), 0, "saves every trigger and setting");
         var back = new TaskDoc(Engine.Get(Dir + "\\All").Xml);
         Eq(string.Join(" / ", back.ReadTriggers().Select(x => x.Describe()).ToArray()), string.Join(" / ", kinds.Select(x => x.Describe()).ToArray()), "triggers read back");
-        Ok(back.Description == "Zażółć <&>" && back.Wake && back.NeedNetwork && back.OnlyPluggedIn && back.Hidden && back.Retry == "PT5M|3" && back.TimeLimit == "PT0S" && back.Overlap == "Queue" && back.Highest && back.Account == "me" && !back.StopOnBattery && back.Priority == "5" && back.DeleteAfter == "PT0S" && back.OnlyIdle && back.IdleFor == "PT45S" && back.IdleWait == "PT2H" && !back.IdleStop && back.IdleRestart && !back.AllowManual && !back.AllowKill && back.NotInRemoteApp && back.MaintainEvery == "P2D" && back.MaintainBy == "P7D", "settings read back");
+        Ok(back.Description == "Zażółć <&>" && back.Wake && back.NeedNetwork && back.OnlyPluggedIn && back.Hidden && back.Retry == "PT5M|3" && back.TimeLimit == "PT0S" && back.Overlap == "Queue" && back.Highest && back.Account == "me" && !back.StopOnBattery && back.Priority == "5" && back.DeleteAfter == "PT0S" && back.OnlyIdle && back.IdleFor == "PT45S" && back.IdleWait == "PT2H" && !back.IdleStop && back.IdleRestart && back.AllowManual && !back.AllowKill && back.NotInRemoteApp && back.MaintainEvery == "P2D" && back.MaintainBy == "P7D", "settings read back");
         var tr = back.ReadTriggers(); tr[1].Interval = 1; tr[1].Enabled = true; tr[2].Kind = TriggerKind.Daily; tr[0].Repeat = ""; tr.RemoveRange(8, 7);
         back.WriteTriggers(tr); back.Retry = ""; back.Highest = false;
         Eq(Save("All", back), 0, "saves edited triggers");
         Eq(new TaskDoc(Engine.Get(Dir + "\\All").Xml).ReadTriggers().Count, 8, "edits read back");
+
+        TaskDoc hand = Doc("cmd.exe", "/c exit 0"); hand.AllowManual = false; Eq(Save("Hand", hand), 0, "saves: can't be started by hand");
+        Ok(!new TaskDoc(Engine.Get(Dir + "\\Hand").Xml).AllowManual, "reads back"); hand.MaintainEvery = "P2D"; Ok(Save("Hand", hand) != 0, "Windows refuses that together with maintenance");
+
+        // what we say comes next is what Windows says comes next
+        int no = 0;
+        foreach (string q in new[] { "every 7 seconds", "every 50 seconds", "every 90 seconds", "every 25 minutes", "every 7h", "every 15 minutes from 8:00 for 10 hours", "every 45 seconds on weekdays from 20:00 for 3h", "weekdays at 8:30", "every 3 days at 9", "every 2 weeks on friday at 10",
+            "first monday at 9", "last friday at 23:59:58", "last day of the month at 18:00", "monthly on 5, 31 at 7", "second sunday of may at 4", "every 3 months on 15", "tomorrow at 6" })
+        {
+            TriggerModel m = Quick.Parse(q); if (m.Kind != TriggerKind.Once || m.Repeat != "") { } m.Start = m.Kind == TriggerKind.Once && m.Repeat == "" ? m.Start : m.Start.AddDays(-9);
+            string n1 = "Next" + no++;
+            if (Save(n1, Doc("cmd.exe", "/c exit 0", m)) != 0) { Ok(false, "saves " + q); continue; }
+            DateTime t0 = DateTime.Now; DateTime? w = Engine.Get(Dir + "\\" + n1).NextRun; DateTime ours = m.Next(t0).First();
+            Ok(w != null && Math.Abs((w.Value - ours).TotalSeconds) <= 1.5 + (m.Parts > 1 ? 7 : 0), "next run of \"" + q + "\": " + ours + (w == ours ? "" : ", Windows " + w));
+            Engine.Do("delete", Dir + "\\" + n1, null, null, null);
+        }
 
         foreach (string who in new[] { "s4u", "system", "localservice", "networkservice", "me" })
         {

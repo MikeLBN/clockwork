@@ -80,7 +80,7 @@ namespace Clockwork
             if (c.Success) t = new TimeSpan(int.Parse(c.Groups[1].Value), int.Parse(c.Groups[2].Value), c.Groups[3].Success ? int.Parse(c.Groups[3].Value) : 0);
             else
             {
-                const string part = @"(\d{1,7}(?:[.,]\d{1,3})?|an?)\s*(weeks?|w|days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?![a-z])";
+                const string part = @"(\d{1,7}(?:[.,]\d{1,3})?|an?(?=\s))\s*(weeks?|w|days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?![a-z])";
                 if (!Regex.IsMatch(s, "^(" + part + @"[\s,]*(and\s+)?)+$")) return false;
                 double sec = 0;
                 foreach (Match m in Regex.Matches(s, part))
