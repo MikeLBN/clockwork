@@ -1,0 +1,50 @@
+name: build
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: build
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version (VERSION = major.minor, then the next unused number)
+        id: ver
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $base = (Get-Content VERSION -Raw).Trim()
+          $n = 1
+          foreach ($t in (gh api "repos/${{ github.repository }}/releases?per_page=100" --paginate --jq '.[].tag_name')) {
+            if ($t -match ('^v' + [regex]::Escape($base) + '\.(\d+)$')) { $n = [Math]::Max($n, [int]$Matches[1] + 1) }
+          }
+          "version=$base.$n" >> $env:GITHUB_OUTPUT
+          (Get-Content src\App.cs -Raw -Encoding utf8).Replace('"0.0.0"', "`"$base.$n`"") | Set-Content src\App.cs -Encoding utf8BOM
+      - name: Build
+        shell: cmd
+        run: build.bat
+      - name: Test against the real Task Scheduler
+        shell: cmd
+        run: build\Tests.exe
+      - name: Start the app and take a picture of the screen
+        if: always()
+        shell: pwsh
+        run: build\Tests.exe --screen
+      - name: Publish the pictures to the previews branch
+        if: always()
+        shell: bash
+        run: |
+          cd build/shots && git init -q -b previews && git add . && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Previews of ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" previews
+      - name: Release (one per build, never replaced)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v${{ steps.ver.outputs.version }}"
+          $msg = git log -1 --format=%B | Out-String
+          gh release create $tag build\Clockwork.exe --title "Clockwork $tag" --notes $msg --target "${{ github.sha }}" --latest
