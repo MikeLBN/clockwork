@@ -66,6 +66,7 @@ It is not an official product of Anthropic or of any company whose products it w
 ## Dependencies
 
 - .NET Framework 4.8 (part of Windows), including WPF. No other libraries
+- [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) by Microsoft, MIT ([license](licenses/fluent-ui-system-icons.txt)): only the icons it uses are included
 
 ## License
 
